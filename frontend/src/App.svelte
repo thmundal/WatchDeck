@@ -3,9 +3,11 @@
   import RegionPicker from './lib/components/RegionPicker.svelte'
   import Home from './routes/Home.svelte'
   import Search from './routes/Search.svelte'
+  import Settings from './routes/Settings.svelte'
   import Title from './routes/Title.svelte'
   import Watchlist from './routes/Watchlist.svelte'
   import { refreshWatchlist } from './stores/watchlist.js'
+  import { loadSettings } from './stores/settings.js'
 
   function parseHash() {
     const raw = window.location.hash.replace(/^#/, '')
@@ -21,6 +23,7 @@
     const onHash = () => (route = parseHash())
     window.addEventListener('hashchange', onHash)
     refreshWatchlist().catch(() => {})
+    loadSettings().catch(() => {})
     return () => window.removeEventListener('hashchange', onHash)
   })
 
@@ -37,6 +40,7 @@
     <nav>
       <a href="#/" class:active={page === 'home'}>Home</a>
       <a href="#/watchlist" class:active={page === 'watchlist'}>Watchlist</a>
+      <a href="#/settings" class:active={page === 'settings'}>Settings</a>
     </nav>
     <div class="spacer"></div>
     <RegionPicker />
@@ -54,6 +58,8 @@
       {/key}
     {:else if page === 'watchlist'}
       <Watchlist />
+    {:else if page === 'settings'}
+      <Settings />
     {:else}
       <Home />
     {/if}

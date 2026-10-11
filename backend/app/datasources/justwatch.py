@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 from simplejustwatchapi import details as jw_details
+from simplejustwatchapi import justwatch as _jw
 from simplejustwatchapi import offers_for_countries as jw_offers
-from simplejustwatchapi import popular as jw_popular
 from simplejustwatchapi import providers as jw_providers
-from simplejustwatchapi import search as jw_search
+from simplejustwatchapi.query import (
+    parse_popular_response,
+    parse_search_response,
+    prepare_popular_request,
+    prepare_search_request,
+)
 from simplejustwatchapi.tuples import MediaEntry, Offer as JWOffer
 
-from app.datasources.base import DataSource
+from app.datasources.base import DataSource, Filters
+from app.deeplinks import play_url
 from app.models import MediaType, Offer, Provider, Region, Title
 from app.regions_data import REGIONS
 
@@ -42,25 +48,70 @@ def _offer_to_model(offer: JWOffer) -> Offer:
         provider_name=package.name,
         monetization=offer.monetization_type,
         url=offer.url,
+        play_url=play_url(package.technical_name, offer.url),
         quality=offer.presentation_type or None,
         price=offer.price_value,
         currency=offer.price_currency or None,
     )
 
 
+def _object_types(filters: Filters | None) -> list[str] | None:
+    if filters and filters.object_type:
+        return [filters.object_type.upper()]
+    return None
+
+
 class JustWatchSource(DataSource):
     name = "justwatch"
 
     def search(
-        self, query: str, region: str, language: str = "en", count: int = 10
+        self,
+        query: str,
+        region: str,
+        language: str = "en",
+        count: int = 10,
+        filters: Filters | None = None,
+        offset: int = 0,
     ) -> list[Title]:
-        entries = jw_search(query, country=region, language=language, count=count)
+        request = prepare_search_request(
+            title=query,
+            country=region,
+            language=language,
+            count=count,
+            best_only=True,
+            offset=offset,
+            providers=[filters.provider] if filters and filters.provider else None,
+            min_release_year=None,
+            max_release_year=None,
+            object_types=_object_types(filters),
+        )
+        if filters and filters.genre:
+            request["variables"]["searchTitlesFilter"]["genres"] = [filters.genre]
+        entries = parse_search_response(_jw._post_to_jw_graphql_api(request))
         return [_entry_to_title(e) for e in entries]
 
     def popular(
-        self, region: str, language: str = "en", count: int = 20
+        self,
+        region: str,
+        language: str = "en",
+        count: int = 20,
+        filters: Filters | None = None,
+        offset: int = 0,
     ) -> list[Title]:
-        entries = jw_popular(country=region, language=language, count=count)
+        request = prepare_popular_request(
+            country=region,
+            language=language,
+            count=count,
+            best_only=True,
+            offset=offset,
+            providers=[filters.provider] if filters and filters.provider else None,
+            min_release_year=None,
+            max_release_year=None,
+            object_types=_object_types(filters),
+        )
+        if filters and filters.genre:
+            request["variables"]["popularTitlesFilter"]["genres"] = [filters.genre]
+        entries = parse_popular_response(_jw._post_to_jw_graphql_api(request))
         return [_entry_to_title(e) for e in entries]
 
     def details(
@@ -87,6 +138,7 @@ class JustWatchSource(DataSource):
                 id=p.technical_name,
                 name=p.name,
                 technical_name=p.technical_name,
+                short_code=p.short_name or None,
                 icon_url=p.icon or None,
             )
             for p in packages

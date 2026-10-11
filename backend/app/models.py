@@ -18,7 +18,14 @@ class Provider(BaseModel):
     id: str
     name: str
     technical_name: str | None = None
+    short_code: str | None = None
     icon_url: str | None = None
+    available: bool = True
+
+
+class Genre(BaseModel):
+    code: str
+    name: str
 
 
 class Offer(BaseModel):
@@ -26,9 +33,26 @@ class Offer(BaseModel):
     provider_name: str
     monetization: str = Field(description="FLATRATE, RENT, BUY, FREE, ADS, ...")
     url: str
+    play_url: str | None = Field(
+        default=None, description="Best-effort deep link straight to the player"
+    )
     quality: str | None = None
     price: float | None = None
     currency: str | None = None
+
+
+class Trailer(BaseModel):
+    provider: str = "youtube"
+    video_id: str
+    embed_url: str
+    watch_url: str
+
+
+class AppSettings(BaseModel):
+    provider_priority: list[str] = Field(
+        default_factory=list,
+        description="Ordered provider technical names to prefer when watching",
+    )
 
 
 class Title(BaseModel):
@@ -53,3 +77,16 @@ class WatchlistItem(BaseModel):
     title: str
     poster: str | None = None
     added_at: str
+
+
+class Row(BaseModel):
+    id: str
+    title: str
+    items: list[Title] = []
+
+
+class BrowsePage(BaseModel):
+    items: list[Title] = []
+    offset: int = 0
+    count: int = 0
+    has_more: bool = False

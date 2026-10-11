@@ -1,9 +1,22 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import service
+from app import prefs, service
+from app.datasources.base import Filters
+from app.deeplinks import play_url
 from app.main import app
-from app.models import MediaType, Offer, Region, Title
+from app.models import (
+    AppSettings,
+    BrowsePage,
+    Genre,
+    MediaType,
+    Offer,
+    Provider,
+    Region,
+    Row,
+    Title,
+    Trailer,
+)
 
 SAMPLE = Title(
     id="tm10",
@@ -24,10 +37,36 @@ SAMPLE_OFFER = Offer(
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(service, "regions", lambda: [Region(code="NO", name="Norway")])
-    monkeypatch.setattr(service, "popular", lambda region, count=20: [SAMPLE])
-    monkeypatch.setattr(service, "search", lambda q, region, count=20: [SAMPLE])
+    monkeypatch.setattr(
+        service, "rows", lambda region, filters=None: [Row(id="trending", title="Trending", items=[SAMPLE])]
+    )
+    monkeypatch.setattr(service, "popular", lambda region, filters=None, count=20: [SAMPLE])
+    monkeypatch.setattr(service, "search", lambda q, region, filters=None, count=20: [SAMPLE])
+    monkeypatch.setattr(service, "genres", lambda: [Genre(code="act", name="Action")])
+    monkeypatch.setattr(
+        service,
+        "providers",
+        lambda region: [Provider(id="netflix", name="Netflix", short_code="nfx")],
+    )
     monkeypatch.setattr(service, "title_details", lambda tid, region: SAMPLE)
     monkeypatch.setattr(service, "offers", lambda tid, region: [SAMPLE_OFFER])
+    monkeypatch.setattr(
+        service,
+        "trailer",
+        lambda tid, region: Trailer(
+            video_id="abc12345678",
+            embed_url="https://www.youtube.com/embed/abc12345678",
+            watch_url="https://www.youtube.com/watch?v=abc12345678",
+        ),
+    )
+    monkeypatch.setattr(service, "watch_offer", lambda tid, region: SAMPLE_OFFER)
+    monkeypatch.setattr(
+        service,
+        "browse",
+        lambda region, filters=None, count=60, offset=0: BrowsePage(
+            items=[SAMPLE], offset=offset, count=count, has_more=True
+        ),
+    )
     with TestClient(app) as c:
         yield c
 
@@ -37,13 +76,78 @@ def test_health(client):
 
 
 def test_regions(client):
-    data = client.get("/api/regions").json()
-    assert data[0]["code"] == "NO"
+    assert client.get("/api/regions").json()[0]["code"] == "NO"
+
+
+def test_genres(client):
+    assert client.get("/api/genres").json()[0] == {"code": "act", "name": "Action"}
+
+
+def test_providers(client):
+    data = client.get("/api/providers", params={"region": "NO"}).json()
+    assert data[0]["id"] == "netflix"
 
 
 def test_rows(client):
     data = client.get("/api/rows", params={"region": "NO"}).json()
-    assert data[0]["title"] == "The Matrix"
+    assert data[0]["id"] == "trending"
+    assert data[0]["items"][0]["title"] == "The Matrix"
+
+
+def test_rows_passes_filters(client, monkeypatch):
+    captured = {}
+
+    def fake_resolve(region, type=None, provider=None, genre=None):
+        captured["args"] = (region, type, provider, genre)
+        return Filters(object_type="MOVIE", provider="nfx", genre="act")
+
+    def fake_rows(region, filters=None):
+        captured["filters"] = filters
+        return [Row(id="results", title="Results", items=[SAMPLE])]
+
+    monkeypatch.setattr(service, "resolve_filters", fake_resolve)
+    monkeypatch.setattr(service, "rows", fake_rows)
+
+    resp = client.get(
+        "/api/rows", params={"region": "NO", "type": "movie", "provider": "netflix", "genre": "act"}
+    )
+    assert resp.status_code == 200
+    assert captured["filters"].object_type == "MOVIE"
+    assert captured["filters"].provider == "nfx"
+    assert captured["filters"].genre == "act"
+
+
+def test_netflix_deeplink_rewrites_title_to_watch():
+    assert (
+        play_url("netflix", "https://www.netflix.com/title/81611854")
+        == "https://www.netflix.com/watch/81611854"
+    )
+    assert (
+        play_url("netflix", "https://www.netflix.com/no/title/81611854")
+        == "https://www.netflix.com/watch/81611854"
+    )
+
+
+def test_deeplink_leaves_unknown_providers_untouched():
+    url = "https://play.hbomax.com/video/watch/abc"
+    assert play_url("max", url) == url
+
+
+def test_browse_paginates(client, monkeypatch):
+    captured = {}
+
+    def fake_browse(region, filters=None, count=60, offset=0):
+        captured["args"] = (region, count, offset)
+        return BrowsePage(items=[SAMPLE], offset=offset, count=count, has_more=True)
+
+    monkeypatch.setattr(service, "browse", fake_browse)
+
+    data = client.get(
+        "/api/browse", params={"region": "NO", "provider": "netflix", "count": 40, "offset": 80}
+    ).json()
+    assert data["has_more"] is True
+    assert data["items"][0]["title"] == "The Matrix"
+    assert captured["args"] == ("NO", 40, 80)
 
 
 def test_search_requires_query(client):
@@ -53,10 +157,32 @@ def test_search_requires_query(client):
 
 
 def test_title_and_offers(client):
-    title = client.get("/api/titles/tm10", params={"region": "NO"}).json()
-    assert title["id"] == "tm10"
+    assert client.get("/api/titles/tm10", params={"region": "NO"}).json()["id"] == "tm10"
     offers = client.get("/api/titles/tm10/offers", params={"region": "NO"}).json()
     assert offers[0]["provider"] == "netflix"
+
+
+def test_trailer(client):
+    data = client.get("/api/titles/tm10/trailer", params={"region": "NO"}).json()
+    assert data["provider"] == "youtube"
+    assert data["embed_url"].endswith("abc12345678")
+
+
+def test_watch(client):
+    data = client.get("/api/titles/tm10/watch", params={"region": "NO"}).json()
+    assert data["provider"] == "netflix"
+
+
+def test_settings_roundtrip(client, monkeypatch):
+    store = {"provider_priority": []}
+    monkeypatch.setattr(prefs, "load", lambda: AppSettings.model_validate(store))
+    monkeypatch.setattr(
+        prefs, "save", lambda s: (store.update(s.model_dump()), s)[1]
+    )
+    assert client.get("/api/settings").json() == {"provider_priority": []}
+    resp = client.put("/api/settings", json={"provider_priority": ["netflix", "max"]})
+    assert resp.status_code == 200
+    assert client.get("/api/settings").json()["provider_priority"] == ["netflix", "max"]
 
 
 def test_title_not_found(client, monkeypatch):

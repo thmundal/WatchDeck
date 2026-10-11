@@ -13,6 +13,7 @@ frontend/dist/
 *.db
 *.db-journal
 .env
+settings.json
 
 # Editor / OS
 .DS_Store

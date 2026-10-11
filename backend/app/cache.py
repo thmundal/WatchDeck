@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from typing import Any
 
 from app.config import get_settings
+
+_lock = threading.Lock()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS cache (
@@ -23,13 +26,13 @@ CREATE TABLE IF NOT EXISTS watchlist (
 
 
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(get_settings().db_path)
+    conn = sqlite3.connect(get_settings().db_path, timeout=15)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db() -> None:
-    with _connect() as conn:
+    with _lock, _connect() as conn:
         conn.executescript(_SCHEMA)
 
 
@@ -39,7 +42,7 @@ def cache_key(endpoint: str, region: str, **params: Any) -> str:
 
 
 def cache_get(key: str) -> Any | None:
-    with _connect() as conn:
+    with _lock, _connect() as conn:
         row = conn.execute(
             "SELECT value, expires_at FROM cache WHERE key = ?", (key,)
         ).fetchone()
@@ -53,7 +56,7 @@ def cache_get(key: str) -> Any | None:
 def cache_set(key: str, value: Any, ttl: int | None = None) -> None:
     ttl = ttl if ttl is not None else get_settings().cache_ttl_seconds
     payload = json.dumps(value)
-    with _connect() as conn:
+    with _lock, _connect() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES (?, ?, ?)",
             (key, payload, time.time() + ttl),
@@ -61,7 +64,7 @@ def cache_set(key: str, value: Any, ttl: int | None = None) -> None:
 
 
 def watchlist_all() -> list[dict]:
-    with _connect() as conn:
+    with _lock, _connect() as conn:
         rows = conn.execute(
             "SELECT title_id, title, poster, added_at FROM watchlist "
             "ORDER BY added_at DESC"
@@ -71,7 +74,7 @@ def watchlist_all() -> list[dict]:
 
 def watchlist_add(title_id: str, title: str, poster: str | None) -> dict:
     added_at = time.strftime("%Y-%m-%dT%H:%M:%S")
-    with _connect() as conn:
+    with _lock, _connect() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO watchlist (title_id, title, poster, added_at) "
             "VALUES (?, ?, ?, ?)",
@@ -86,6 +89,6 @@ def watchlist_add(title_id: str, title: str, poster: str | None) -> dict:
 
 
 def watchlist_remove(title_id: str) -> bool:
-    with _connect() as conn:
+    with _lock, _connect() as conn:
         cur = conn.execute("DELETE FROM watchlist WHERE title_id = ?", (title_id,))
         return cur.rowcount > 0

@@ -7,7 +7,7 @@
 {#if items.length}
   <section class="row">
     <h2>{title}</h2>
-    <div class="scroll">
+    <div class="grid">
       {#each items as item (item.id)}
         <PosterCard {item} />
       {/each}
@@ -23,14 +23,9 @@
     font-size: 1.1rem;
     margin: 0 0 0.75rem;
   }
-  .scroll {
-    display: flex;
-    gap: 0.9rem;
-    overflow-x: auto;
-    padding-bottom: 0.5rem;
-  }
-  .scroll :global(.card) {
-    flex: 0 0 130px;
-    width: 130px;
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 1rem;
   }
 </style>

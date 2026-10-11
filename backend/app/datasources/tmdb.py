@@ -3,7 +3,7 @@ from __future__ import annotations
 import httpx2
 
 from app.config import get_settings
-from app.datasources.base import DataSource
+from app.datasources.base import DataSource, Filters
 from app.models import MediaType, Offer, Provider, Region, Title
 from app.regions_data import REGIONS
 
@@ -37,7 +37,13 @@ class TMDBSource(DataSource):
         return resp.json()
 
     def search(
-        self, query: str, region: str, language: str = "en", count: int = 10
+        self,
+        query: str,
+        region: str,
+        language: str = "en",
+        count: int = 10,
+        filters: Filters | None = None,
+        offset: int = 0,
     ) -> list[Title]:
         if not self.available:
             return []
@@ -45,7 +51,12 @@ class TMDBSource(DataSource):
         return [self._to_title(r) for r in data.get("results", [])[:count]]
 
     def popular(
-        self, region: str, language: str = "en", count: int = 20
+        self,
+        region: str,
+        language: str = "en",
+        count: int = 20,
+        filters: Filters | None = None,
+        offset: int = 0,
     ) -> list[Title]:
         if not self.available:
             return []

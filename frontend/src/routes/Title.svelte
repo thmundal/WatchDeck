@@ -8,21 +8,33 @@
 
   let title = $state(null)
   let offers = $state([])
+  let trailer = $state(null)
+  let watchOffer = $state(null)
   let loading = $state(false)
   let error = $state('')
 
   let inWatchlist = $derived($watchlist.some((i) => i.title_id === id))
 
+  const WATCH_LABELS = { FLATRATE: 'Watch', FREE: 'Watch free', ADS: 'Watch', RENT: 'Rent', BUY: 'Buy' }
+
   async function load(titleId, r) {
     loading = true
     error = ''
+    title = null
+    offers = []
+    trailer = null
+    watchOffer = null
     try {
-      const [t, o] = await Promise.all([
+      const [t, o, tr, w] = await Promise.all([
         api.title(titleId, r),
         api.offers(titleId, r).catch(() => []),
+        api.trailer(titleId, r).catch(() => null),
+        api.watch(titleId, r).catch(() => null),
       ])
       title = t
       offers = o
+      trailer = tr
+      watchOffer = w
     } catch (err) {
       error = 'Could not load this title.'
       console.error(err)
@@ -64,13 +76,40 @@
           {#if title.year}<span class="year">({title.year})</span>{/if}
         </h1>
         <p class="type">{title.media_type}</p>
+
+        {#if watchOffer}
+          <a
+            class="watch-now"
+            href={watchOffer.play_url || watchOffer.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span class="play" aria-hidden="true">▶</span>
+            {WATCH_LABELS[watchOffer.monetization] || 'Watch'} on {watchOffer.provider_name}
+          </a>
+        {:else if !loading}
+          <p class="status">Not available to stream in this region.</p>
+        {/if}
+
         {#if title.overview}<p class="overview">{title.overview}</p>{/if}
-        <button class="watch" onclick={toggleWatchlist}>
+        <button class="watchlist" onclick={toggleWatchlist}>
           {inWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}
         </button>
         <ProviderButtons {offers} />
       </div>
     </div>
+
+    {#if trailer}
+      <div class="trailer">
+        <iframe
+          src={trailer.embed_url}
+          title="Trailer"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowfullscreen
+          loading="lazy"
+        ></iframe>
+      </div>
+    {/if}
   </article>
 {/if}
 
@@ -90,6 +129,10 @@
   }
   .poster {
     width: 160px;
+    aspect-ratio: 2 / 3;
+    height: auto;
+    align-self: flex-start;
+    object-fit: cover;
     border-radius: 8px;
     flex: 0 0 auto;
   }
@@ -110,11 +153,29 @@
     margin: 0 0 0.75rem;
     font-size: 0.85rem;
   }
+  .watch-now {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #2563eb;
+    color: #fff;
+    text-decoration: none;
+    border-radius: 8px;
+    padding: 0.6rem 1.1rem;
+    font-weight: 600;
+    margin-bottom: 1rem;
+  }
+  .watch-now:hover {
+    background: #1d4ed8;
+  }
+  .play {
+    font-size: 0.8rem;
+  }
   .overview {
     line-height: 1.5;
     color: #cbd3dd;
   }
-  .watch {
+  .watchlist {
     background: transparent;
     color: #e8ecf1;
     border: 1px solid #2c3547;
@@ -123,8 +184,23 @@
     cursor: pointer;
     margin-bottom: 1rem;
   }
-  .watch:hover {
+  .watchlist:hover {
     border-color: #3b82f6;
+  }
+  .trailer {
+    margin-top: 1.5rem;
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    max-width: 760px;
+    background: #000;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .trailer iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
   }
   .status {
     color: #9aa4b2;

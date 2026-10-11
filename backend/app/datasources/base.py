@@ -1,6 +1,16 @@
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 
 from app.models import Offer, Provider, Region, Title
+
+
+@dataclass(frozen=True)
+class Filters:
+    """Optional filters passed through to a data source."""
+
+    object_type: str | None = None  # "MOVIE" or "SHOW"
+    provider: str | None = None  # JustWatch package short code, e.g. "nfx"
+    genre: str | None = None  # JustWatch genre code, e.g. "act"
 
 
 class DataSource(ABC):
@@ -8,12 +18,23 @@ class DataSource(ABC):
 
     @abstractmethod
     def search(
-        self, query: str, region: str, language: str = "en", count: int = 10
+        self,
+        query: str,
+        region: str,
+        language: str = "en",
+        count: int = 10,
+        filters: Filters | None = None,
+        offset: int = 0,
     ) -> list[Title]: ...
 
     @abstractmethod
     def popular(
-        self, region: str, language: str = "en", count: int = 20
+        self,
+        region: str,
+        language: str = "en",
+        count: int = 20,
+        filters: Filters | None = None,
+        offset: int = 0,
     ) -> list[Title]: ...
 
     @abstractmethod

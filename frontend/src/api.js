@@ -24,10 +24,22 @@ function qs(params) {
 
 export const api = {
   regions: () => request('/regions'),
-  rows: (region) => request(`/rows${qs({ region })}`),
-  search: (query, region, count = 20) => request(`/search${qs({ q: query, region, count })}`),
+  genres: () => request('/genres'),
+  providers: (region, all = false) =>
+    request(`/providers${qs({ region, all: all ? 'true' : undefined })}`),
+  rows: (region, filters = {}) => request(`/rows${qs({ region, ...filters })}`),
+  browse: (region, filters = {}, count = 60, offset = 0) =>
+    request(`/browse${qs({ region, count, offset, ...filters })}`),
+  search: (query, region, filters = {}, count = 20) =>
+    request(`/search${qs({ q: query, region, count, ...filters })}`),
   title: (id, region) => request(`/titles/${encodeURIComponent(id)}${qs({ region })}`),
   offers: (id, region) => request(`/titles/${encodeURIComponent(id)}/offers${qs({ region })}`),
+  trailer: (id, region) =>
+    request(`/titles/${encodeURIComponent(id)}/trailer${qs({ region })}`),
+  watch: (id, region) => request(`/titles/${encodeURIComponent(id)}/watch${qs({ region })}`),
+  settings: () => request('/settings'),
+  saveSettings: (value) =>
+    request('/settings', { method: 'PUT', body: JSON.stringify(value) }),
   watchlist: () => request('/watchlist'),
   addWatch: (item) => request('/watchlist', { method: 'POST', body: JSON.stringify(item) }),
   removeWatch: (id) => request(`/watchlist/${encodeURIComponent(id)}`, { method: 'DELETE' }),

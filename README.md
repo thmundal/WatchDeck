@@ -9,6 +9,10 @@ Change your region at any time from the header; availability updates instantly.
 ## Features
 
 - Search and browse trending titles by region (default: **NO**)
+- Multi-row home curated into Trending, Movies, Shows, per-service and per-genre
+  rows
+- **Filters** for type (movie/show), streaming service and genre — on the home
+  page and on search
 - Per-region availability with **"Watch on …" deep links** to Netflix, Disney+,
   Prime Video, Max and YouTube
 - Title detail pages with synopsis, artwork and streaming/rent/buy offers
@@ -75,13 +79,18 @@ See `.env.example`. Key options: `TMDB_API_KEY`, `DEFAULT_REGION`, `HOST`,
 |---|---|---|
 | GET | `/api/health` | Health check |
 | GET | `/api/regions` | Available regions |
-| GET | `/api/rows?region=` | Trending titles for a region |
-| GET | `/api/search?q=&region=` | Search titles |
+| GET | `/api/genres` | Available genres |
+| GET | `/api/providers?region=` | Streaming services available in a region |
+| GET | `/api/rows?region=&type=&provider=&genre=` | Home rows (dashboard, or filtered results) |
+| GET | `/api/search?q=&region=&type=&provider=&genre=` | Search titles |
 | GET | `/api/titles/{id}?region=` | Title details |
 | GET | `/api/titles/{id}/offers?region=` | Streaming/rent/buy offers |
 | GET | `/api/watchlist` | List watchlist |
 | POST | `/api/watchlist` | Add to watchlist |
 | DELETE | `/api/watchlist/{id}` | Remove from watchlist |
+
+`type` is `movie` or `show`; `provider` is a provider id (`netflix`,
+`disneyplus`, `prime`, `max`); `genre` is a genre code from `/api/genres`.
 
 ## Attribution
 

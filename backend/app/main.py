@@ -8,7 +8,17 @@ from fastapi.staticfiles import StaticFiles
 
 from app import cache
 from app.config import get_settings
-from app.routers import regions, rows, search, titles, watchlist
+from app.routers import (
+    browse,
+    genres,
+    providers,
+    regions,
+    rows,
+    search,
+    settings,
+    titles,
+    watchlist,
+)
 
 
 @asynccontextmanager
@@ -18,20 +28,30 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    settings = get_settings()
-    app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+    cfg = get_settings()
+    app = FastAPI(title=cfg.app_name, version="0.1.0", lifespan=lifespan)
 
     @app.get("/api/health")
     def health() -> JSONResponse:
-        return JSONResponse({"status": "ok", "region": settings.default_region})
+        return JSONResponse({"status": "ok", "region": cfg.default_region})
 
-    for module in (regions, rows, search, titles, watchlist):
+    for module in (
+        regions,
+        rows,
+        genres,
+        providers,
+        browse,
+        search,
+        titles,
+        settings,
+        watchlist,
+    ):
         app.include_router(module.router)
 
-    if settings.frontend_dist.is_dir():
+    if cfg.frontend_dist.is_dir():
         app.mount(
             "/",
-            StaticFiles(directory=settings.frontend_dist, html=True),
+            StaticFiles(directory=cfg.frontend_dist, html=True),
             name="frontend",
         )
 
