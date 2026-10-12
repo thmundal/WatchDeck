@@ -8,12 +8,14 @@ from app.main import app
 from app.models import (
     AppSettings,
     BrowsePage,
+    Episode,
     Genre,
     MediaType,
     Offer,
     Provider,
     Region,
     Row,
+    Season,
     Title,
     Trailer,
 )
@@ -63,7 +65,7 @@ def client(monkeypatch):
     monkeypatch.setattr(
         service,
         "browse",
-        lambda region, filters=None, count=60, offset=0: BrowsePage(
+        lambda region, filters=None, count=60, offset=0, query=None: BrowsePage(
             items=[SAMPLE], offset=offset, count=count, has_more=True
         ),
     )
@@ -117,6 +119,12 @@ def test_rows_passes_filters(client, monkeypatch):
     assert captured["filters"].genre == "act"
 
 
+def test_genre_code_detection():
+    assert service.genre_code_for("Comedy") == "cmy"
+    assert service.genre_code_for("science fiction") == "scf"
+    assert service.genre_code_for("Tom Hanks") is None
+
+
 def test_netflix_deeplink_rewrites_title_to_watch():
     assert (
         play_url("netflix", "https://www.netflix.com/title/81611854")
@@ -136,18 +144,21 @@ def test_deeplink_leaves_unknown_providers_untouched():
 def test_browse_paginates(client, monkeypatch):
     captured = {}
 
-    def fake_browse(region, filters=None, count=60, offset=0):
+    def fake_browse(region, filters=None, count=60, offset=0, query=None):
         captured["args"] = (region, count, offset)
+        captured["query"] = query
         return BrowsePage(items=[SAMPLE], offset=offset, count=count, has_more=True)
 
     monkeypatch.setattr(service, "browse", fake_browse)
 
     data = client.get(
-        "/api/browse", params={"region": "NO", "provider": "netflix", "count": 40, "offset": 80}
+        "/api/browse",
+        params={"region": "NO", "provider": "netflix", "count": 40, "offset": 80, "q": "tom hanks"},
     ).json()
     assert data["has_more"] is True
     assert data["items"][0]["title"] == "The Matrix"
     assert captured["args"] == ("NO", 40, 80)
+    assert captured["query"] == "tom hanks"
 
 
 def test_search_requires_query(client):
@@ -188,6 +199,82 @@ def test_settings_roundtrip(client, monkeypatch):
 def test_title_not_found(client, monkeypatch):
     monkeypatch.setattr(service, "title_details", lambda tid, region: None)
     assert client.get("/api/titles/missing").status_code == 404
+
+
+def test_seasons_and_episodes(client, monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "seasons",
+        lambda tid, region: [
+            Season(id="tss1", title="Season 1", season_number=1, episode_count=2)
+        ],
+    )
+    monkeypatch.setattr(
+        service,
+        "episodes",
+        lambda sid, region: [
+            Episode(
+                id="tse1",
+                title="Pilot",
+                season_number=1,
+                episode_number=1,
+                overview="A very good start.",
+                runtime_minutes=58,
+                offer=SAMPLE_OFFER,
+            )
+        ],
+    )
+
+    seasons = client.get("/api/titles/tm10/seasons", params={"region": "NO"}).json()
+    assert seasons[0]["id"] == "tss1"
+    assert seasons[0]["episode_count"] == 2
+
+    episodes = client.get(
+        "/api/titles/tm10/seasons/tss1/episodes", params={"region": "NO"}
+    ).json()
+    assert len(episodes) == 1
+    assert episodes[0]["episode_number"] == 1
+    assert episodes[0]["overview"] == "A very good start."
+    assert episodes[0]["offer"]["provider"] == "netflix"
+
+
+def test_seasons_empty_for_movies(client, monkeypatch):
+    monkeypatch.setattr(service, "seasons", lambda tid, region: [])
+    monkeypatch.setattr(service, "episodes", lambda sid, region: [])
+    assert client.get("/api/titles/tm10/seasons").json() == []
+    assert client.get("/api/titles/tm10/seasons/tss1/episodes").json() == []
+
+
+def test_episodes_use_provider_priority(monkeypatch):
+    store = {"provider_priority": ["skyshowtime"]}
+    monkeypatch.setattr(prefs, "load", lambda: AppSettings.model_validate(store))
+
+    offers = [
+        SAMPLE_OFFER.model_copy(),
+        Offer(
+            provider="skyshowtime",
+            provider_name="SkyShowtime",
+            monetization="FLATRATE",
+            url="https://www.skyshowtime.com/no/stream/tv/x",
+        ),
+    ]
+    assert service._pick_offer(offers).provider == "skyshowtime"
+    assert service._pick_offer([]) is None
+    assert service._pick_offer([SAMPLE_OFFER]).provider == "netflix"
+
+
+def test_pick_offer_prefers_quality_over_stronger_priority():
+    offers = [
+        SAMPLE_OFFER.model_copy(),
+        Offer(
+            provider="netflix",
+            provider_name="Netflix",
+            monetization="FLATRATE",
+            url="https://www.netflix.com/title/1",
+            quality="4K",
+        ),
+    ]
+    assert service._pick_offer(offers).quality == "4K"
 
 
 def test_watchlist_flow(client):

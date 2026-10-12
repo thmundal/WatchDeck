@@ -1,6 +1,6 @@
 import { writable } from 'svelte/store'
 
-export const EMPTY_FILTERS = { type: '', provider: '', genre: '' }
+export const EMPTY_FILTERS = { type: '', provider: '', genre: '', q: '' }
 
 function createFilters() {
   const { subscribe, set, update } = writable({ ...EMPTY_FILTERS })
@@ -14,5 +14,5 @@ function createFilters() {
 export const filters = createFilters()
 
 export function activeFilterCount(f) {
-  return [f.type, f.provider, f.genre].filter(Boolean).length
+  return [f.type, f.provider, f.genre, f.q].filter(Boolean).length
 }

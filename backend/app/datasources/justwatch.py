@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from simplejustwatchapi import details as jw_details
-from simplejustwatchapi import justwatch as _jw
+from simplejustwatchapi import justwatch as jw
 from simplejustwatchapi import offers_for_countries as jw_offers
 from simplejustwatchapi import providers as jw_providers
 from simplejustwatchapi.query import (
@@ -14,7 +14,7 @@ from simplejustwatchapi.tuples import MediaEntry, Offer as JWOffer
 
 from app.datasources.base import DataSource, Filters
 from app.deeplinks import play_url
-from app.models import MediaType, Offer, Provider, Region, Title
+from app.models import MediaType, Offer, Provider, Region, Season, Title
 from app.regions_data import REGIONS
 
 
@@ -87,7 +87,7 @@ class JustWatchSource(DataSource):
         )
         if filters and filters.genre:
             request["variables"]["searchTitlesFilter"]["genres"] = [filters.genre]
-        entries = parse_search_response(_jw._post_to_jw_graphql_api(request))
+        entries = parse_search_response(jw._post_to_jw_graphql_api(request))
         return [_entry_to_title(e) for e in entries]
 
     def popular(
@@ -111,7 +111,7 @@ class JustWatchSource(DataSource):
         )
         if filters and filters.genre:
             request["variables"]["popularTitlesFilter"]["genres"] = [filters.genre]
-        entries = parse_popular_response(_jw._post_to_jw_graphql_api(request))
+        entries = parse_popular_response(jw._post_to_jw_graphql_api(request))
         return [_entry_to_title(e) for e in entries]
 
     def details(
@@ -142,6 +142,60 @@ class JustWatchSource(DataSource):
                 icon_url=p.icon or None,
             )
             for p in packages
+        ]
+
+    def providers(
+        self, region: str, language: str = "en"
+    ) -> list[Provider]:
+        packages = jw_providers(region)
+        return [
+            Provider(
+                id=p.technical_name,
+                name=p.name,
+                technical_name=p.technical_name,
+                short_code=p.short_name or None,
+                icon_url=p.icon or None,
+            )
+            for p in packages
+        ]
+
+    def seasons(
+        self, title_id: str, region: str, language: str = "en"
+    ) -> list[Season]:
+        try:
+            entries = jw.seasons(title_id, country=region, language=language)
+        except Exception:
+            return []
+        return [
+            Season(
+                id=s.entry_id,
+                title=s.title or f"Season {s.season_number or '?'}",
+                season_number=s.season_number,
+                episode_count=s.total_episode_count,
+                poster=s.poster,
+            )
+            for s in entries
+        ]
+
+    def episodes(
+        self, season_id: str, region: str, language: str = "en"
+    ) -> list[dict]:
+        """Raw episode dicts, including offers, for the caller to enrich."""
+        try:
+            entries = jw.episodes(season_id, country=region, language=language)
+        except Exception:
+            return []
+        return [
+            {
+                "id": e.episode_id,
+                "title": e.title or f"Episode {e.episode_number or '?'}",
+                "season_number": e.season_number,
+                "episode_number": e.episode_number,
+                "overview": e.short_description or None,
+                "runtime_minutes": e.runtime_minutes,
+                "offers": [_offer_to_model(o) for o in e.offers],
+            }
+            for e in entries
         ]
 
     def regions(self, language: str = "en") -> list[Region]:

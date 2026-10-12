@@ -10,7 +10,7 @@ from app.datasources.justwatch import JustWatchSource
 from app.datasources.tmdb import TMDBSource
 from app.datasources.youtube import YouTubeTrailerSource
 from app.genres_data import GENRES
-from app.models import BrowsePage, Genre, Offer, Provider, Region, Row, Title, Trailer
+from app.models import BrowsePage, Genre, Offer, Provider, Region, Row, Season, Title, Trailer, Episode
 from app.providers.registry import all_providers, get_provider
 
 logger = logging.getLogger(__name__)
@@ -95,12 +95,15 @@ def resolve_filters(
     return Filters(object_type=obj, provider=short, genre=selected_genre)
 
 
-def _search_dict(query: str, region: str, filters: Filters | None, count: int) -> list[dict]:
+def _search_dict(
+    query: str, region: str, filters: Filters | None, count: int, offset: int = 0
+) -> list[dict]:
     key = cache_key(
         "search",
         region,
         q=query.lower(),
         count=count,
+        offset=offset,
         t=filters.object_type if filters else None,
         p=filters.provider if filters else None,
         g=filters.genre if filters else None,
@@ -109,16 +112,22 @@ def _search_dict(query: str, region: str, filters: Filters | None, count: int) -
     if cached is None:
         cached = [
             t.model_dump()
-            for t in justwatch.search(query, region, count=count, filters=filters)
+            for t in justwatch.search(
+                query, region, count=count, filters=filters, offset=offset
+            )
         ]
         cache_set(key, cached)
     return cached
 
 
 def search(
-    query: str, region: str, filters: Filters | None = None, count: int = 20
+    query: str,
+    region: str,
+    filters: Filters | None = None,
+    count: int = 20,
+    offset: int = 0,
 ) -> list[Title]:
-    return [Title(**t) for t in _search_dict(query, region, filters, count)]
+    return [Title(**t) for t in _search_dict(query, region, filters, count, offset)]
 
 
 def _popular_dict(
@@ -156,12 +165,38 @@ def browse(
     filters: Filters | None = None,
     count: int = 60,
     offset: int = 0,
+    query: str | None = None,
 ) -> BrowsePage:
-    # Fetch one extra item to know whether another page exists.
-    raw = _popular_dict(region, filters, count + 1, offset)
+    text = (query or "").strip()
+    if text:
+        genre_code = genre_code_for(text)
+        if genre_code:
+            raw = _popular_dict(
+                region, _with_genre(filters, genre_code), count + 1, offset
+            )
+        else:
+            raw = _search_dict(text, region, filters, count + 1, offset)
+    else:
+        raw = _popular_dict(region, filters, count + 1, offset)
+    # The extra item tells us whether another page exists.
     has_more = len(raw) > count
     items = [Title(**t) for t in raw[:count]]
     return BrowsePage(items=items, offset=offset, count=count, has_more=has_more)
+
+
+_GENRE_BY_NAME = {name.lower(): code for code, name in GENRES.items()}
+
+
+def genre_code_for(text: str) -> str | None:
+    return _GENRE_BY_NAME.get(text.strip().lower())
+
+
+def _with_genre(filters: Filters | None, code: str) -> Filters:
+    return Filters(
+        object_type=filters.object_type if filters else None,
+        provider=filters.provider if filters else None,
+        genre=code,
+    )
 
 
 def _safe_row(row_id: str, title: str, region: str, filters: Filters | None) -> Row | None:
@@ -242,6 +277,29 @@ def trailer(title_id: str, region: str) -> Trailer | None:
     return result
 
 
+def seasons(title_id: str, region: str) -> list[Season]:
+    key = cache_key("seasons", region, id=title_id)
+    cached = cache_get(key)
+    if cached is None:
+        cached = [s.model_dump() for s in justwatch.seasons(title_id, region)]
+        cache_set(key, cached)
+    return [Season(**s) for s in cached]
+
+
+def episodes(season_id: str, region: str) -> list[Episode]:
+    key = cache_key("episodes", region, id=season_id)
+    cached = cache_get(key)
+    if cached is None:
+        raw = justwatch.episodes(season_id, region)
+        built = []
+        for item in raw:
+            available = item.pop("offers", [])
+            built.append(Episode(offer=_pick_offer(available), **item))
+        cached = [e.model_dump() for e in built]
+        cache_set(key, cached)
+    return [Episode(**e) for e in cached]
+
+
 _MONETIZATION_ORDER = {"FLATRATE": 0, "FREE": 1, "ADS": 2, "RENT": 3, "BUY": 4}
 _QUALITY_ORDER = {"4K": 0, "HD": 1, "SD": 2}
 
@@ -264,9 +322,8 @@ def _priority_matches(entry: str, provider: str) -> bool:
     return adapter is not None and adapter.matches(provider)
 
 
-def watch_offer(title_id: str, region: str) -> Offer | None:
-    """Pick the best offer, honouring the user's provider priority list."""
-    available = offers(title_id, region)
+def _pick_offer(available: list[Offer]) -> Offer | None:
+    """Pick the best offer from a list, honouring the user's provider priority."""
     if not available:
         return None
     for entry in prefs.load().provider_priority:
@@ -274,3 +331,8 @@ def watch_offer(title_id: str, region: str) -> Offer | None:
         if candidates:
             return _best_offer(candidates)
     return _best_offer(available)
+
+
+def watch_offer(title_id: str, region: str) -> Offer | None:
+    """Pick the best offer for a title, honouring the user's provider priority list."""
+    return _pick_offer(offers(title_id, region))

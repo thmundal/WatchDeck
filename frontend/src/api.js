@@ -31,7 +31,7 @@ export const api = {
   browse: (region, filters = {}, count = 60, offset = 0) =>
     request(`/browse${qs({ region, count, offset, ...filters })}`),
   search: (query, region, filters = {}, count = 20) =>
-    request(`/search${qs({ q: query, region, count, ...filters })}`),
+    request(`/search${qs({ region, count, ...filters, q: query })}`),
   title: (id, region) => request(`/titles/${encodeURIComponent(id)}${qs({ region })}`),
   offers: (id, region) => request(`/titles/${encodeURIComponent(id)}/offers${qs({ region })}`),
   trailer: (id, region) =>
@@ -43,4 +43,9 @@ export const api = {
   watchlist: () => request('/watchlist'),
   addWatch: (item) => request('/watchlist', { method: 'POST', body: JSON.stringify(item) }),
   removeWatch: (id) => request(`/watchlist/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  seasons: (id, region) => request(`/titles/${encodeURIComponent(id)}/seasons${qs({ region })}`),
+  episodes: (id, seasonId, region) =>
+    request(
+      `/titles/${encodeURIComponent(id)}/seasons/${encodeURIComponent(seasonId)}/episodes${qs({ region })}`,
+    ),
 }

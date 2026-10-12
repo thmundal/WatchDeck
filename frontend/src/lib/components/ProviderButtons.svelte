@@ -35,7 +35,7 @@
       <span class="label">{MONETIZATION_LABELS[monetization] || monetization}</span>
       <div class="buttons">
         {#each list as offer, i (offer.provider + i)}
-          <a class="offer" href={offer.url} target="_blank" rel="noopener noreferrer">
+          <a class="offer" href={offer.url}>
             <span class="provider">{offer.provider_name}</span>
             {#if price(offer)}<span class="price">{price(offer)}</span>{/if}
             {#if offer.quality}<span class="quality">{offer.quality.replace('_', '')}</span>{/if}

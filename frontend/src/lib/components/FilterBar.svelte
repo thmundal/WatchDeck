@@ -29,6 +29,19 @@
   })
 
   let active = $derived(activeFilterCount($filters))
+
+  let text = $state('')
+  let debounce
+
+  $effect(() => {
+    text = $filters.q
+  })
+
+  function onInput(event) {
+    const value = event.currentTarget.value
+    clearTimeout(debounce)
+    debounce = setTimeout(() => filters.set('q', value.trim()), 350)
+  }
 </script>
 
 <div class="filters">
@@ -61,6 +74,17 @@
     </select>
   </label>
 
+  <label class="search">
+    <span>Search</span>
+    <input
+      type="search"
+      value={text}
+      oninput={onInput}
+      placeholder="Title, actor, director, genre…"
+      aria-label="Search by title, actor, director or genre"
+    />
+  </label>
+
   {#if active}
     <button class="clear" onclick={() => filters.reset()}>Clear ({active})</button>
   {/if}
@@ -81,13 +105,24 @@
     font-size: 0.75rem;
     color: #9aa4b2;
   }
-  select {
+  label.search {
+    flex: 1;
+    min-width: 220px;
+  }
+  select,
+  input {
     background: #1b2130;
     color: #e8ecf1;
     border: 1px solid #2c3547;
     border-radius: 6px;
     padding: 0.4rem 0.5rem;
+    font-size: 0.9rem;
+  }
+  select {
     min-width: 130px;
+  }
+  input {
+    width: 100%;
   }
   .clear {
     background: transparent;
@@ -102,3 +137,4 @@
     border-color: #3b82f6;
   }
 </style>
+

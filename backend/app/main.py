@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -54,6 +54,18 @@ def create_app() -> FastAPI:
             StaticFiles(directory=cfg.frontend_dist, html=True),
             name="frontend",
         )
+
+    # Hashed assets are immutable so they can be cached forever, but index.html
+    # must always be revalidated: it is what points at the current asset names.
+    @app.middleware("http")
+    async def cache_headers(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path.startswith("/assets/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path == "/" or path.endswith(".html"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     return app
 

@@ -2,11 +2,8 @@
   import { api } from '../api.js'
   import { region } from '../stores/region.js'
   import { filters } from '../stores/filters.js'
-  import SearchBar from '../lib/components/SearchBar.svelte'
   import FilterBar from '../lib/components/FilterBar.svelte'
   import PosterCard from '../lib/components/PosterCard.svelte'
-
-  let { query = '', onSearch } = $props()
 
   let results = $state([])
   let loading = $state(false)
@@ -26,7 +23,7 @@
   }
 
   $effect(() => {
-    const q = query
+    const q = $filters.q
     const r = $region
     const f = $filters
     if (q) {
@@ -35,20 +32,15 @@
       results = []
     }
   })
-
-  function submit(q) {
-    if (onSearch) onSearch(q)
-  }
 </script>
 
-<SearchBar value={query} onsubmit={submit} />
 <FilterBar />
 
 {#if loading}
   <p class="status">Searching…</p>
 {:else if error}
   <p class="status error">{error}</p>
-{:else if query}
+{:else if $filters.q}
   {#if results.length}
     <div class="grid">
       {#each results as item (item.id)}
@@ -56,8 +48,10 @@
       {/each}
     </div>
   {:else}
-    <p class="status">No results for “{query}”.</p>
+    <p class="status">No results for “{$filters.q}”.</p>
   {/if}
+{:else}
+  <p class="status">Type in the search box to find titles, actors, directors or genres.</p>
 {/if}
 
 <style>

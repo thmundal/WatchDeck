@@ -28,10 +28,6 @@
   })
 
   let page = $derived(route.segments[0] || 'home')
-
-  function goSearch(query) {
-    window.location.hash = `#/search?q=${encodeURIComponent(query)}`
-  }
 </script>
 
 <div class="app">
@@ -48,10 +44,7 @@
 
   <main>
     {#if page === 'search'}
-      <Search
-        query={route.params.get('q') || ''}
-        onSearch={goSearch}
-      />
+      <Search />
     {:else if page === 'title' && route.segments[1]}
       {#key route.segments[1]}
         <Title id={decodeURIComponent(route.segments[1])} />
@@ -68,7 +61,7 @@
 
 <style>
   .app {
-    max-width: 1100px;
+    width: 100%;
     margin: 0 auto;
     padding: 1rem 1.25rem 3rem;
   }

@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app import service
 from app.config import get_settings
-from app.models import Offer, Title, Trailer
+from app.models import Offer, Season, Episode, Title, Trailer
 
 router = APIRouter(prefix="/api", tags=["titles"])
 
@@ -40,3 +40,20 @@ def watch(
     region: str = Query(default_factory=lambda: get_settings().default_region),
 ) -> Offer | None:
     return service.watch_offer(title_id, region)
+
+
+@router.get("/titles/{title_id}/seasons", response_model=list[Season])
+def seasons(
+    title_id: str,
+    region: str = Query(default_factory=lambda: get_settings().default_region),
+) -> list[Season]:
+    return service.seasons(title_id, region)
+
+
+@router.get("/titles/{title_id}/seasons/{season_id}/episodes", response_model=list[Episode])
+def episodes(
+    title_id: str,
+    season_id: str,
+    region: str = Query(default_factory=lambda: get_settings().default_region),
+) -> list[Episode]:
+    return service.episodes(season_id, region)

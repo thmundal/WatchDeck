@@ -3,6 +3,7 @@
   import { region } from '../stores/region.js'
   import { watchlist, addToWatchlist, removeFromWatchlist } from '../stores/watchlist.js'
   import ProviderButtons from '../lib/components/ProviderButtons.svelte'
+  import SeasonEpisodes from '../lib/components/SeasonEpisodes.svelte'
 
   let { id } = $props()
 
@@ -81,8 +82,6 @@
           <a
             class="watch-now"
             href={watchOffer.play_url || watchOffer.url}
-            target="_blank"
-            rel="noopener noreferrer"
           >
             <span class="play" aria-hidden="true">▶</span>
             {WATCH_LABELS[watchOffer.monetization] || 'Watch'} on {watchOffer.provider_name}
@@ -96,20 +95,24 @@
           {inWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}
         </button>
         <ProviderButtons {offers} />
+
+        {#if title.media_type === 'show' && $region}
+          <SeasonEpisodes titleId={title.id} region={$region} />
+        {/if}
+
+        {#if trailer}
+          <div class="trailer">
+            <iframe
+              src={trailer.embed_url}
+              title="Trailer"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowfullscreen
+              loading="lazy"
+            ></iframe>
+          </div>
+        {/if}
       </div>
     </div>
-
-    {#if trailer}
-      <div class="trailer">
-        <iframe
-          src={trailer.embed_url}
-          title="Trailer"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowfullscreen
-          loading="lazy"
-        ></iframe>
-      </div>
-    {/if}
   </article>
 {/if}
 
@@ -191,7 +194,6 @@
     margin-top: 1.5rem;
     aspect-ratio: 16 / 9;
     width: 100%;
-    max-width: 760px;
     background: #000;
     border-radius: 10px;
     overflow: hidden;

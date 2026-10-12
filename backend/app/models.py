@@ -55,6 +55,34 @@ class AppSettings(BaseModel):
     )
 
 
+class Season(BaseModel):
+    id: str
+    title: str
+    season_number: int | None = None
+    episode_count: int | None = None
+    poster: str | None = None
+
+
+class Episode(BaseModel):
+    id: str
+    title: str
+    season_number: int | None = None
+    episode_number: int | None = None
+    overview: str | None = None
+    runtime_minutes: int | None = None
+    offer: Offer | None = None
+
+
+class MediaEntry(BaseModel):
+    entry_id: str
+    title: str
+    short_description: str | None = None
+    poster: str | None = None
+    total_episode_count: int | None = None
+    season_number: int | None = None
+    episode_number: int | None = None
+
+
 class Title(BaseModel):
     id: str
     title: str
