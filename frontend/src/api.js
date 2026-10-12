@@ -40,6 +40,16 @@ export const api = {
   settings: () => request('/settings'),
   saveSettings: (value) =>
     request('/settings', { method: 'PUT', body: JSON.stringify(value) }),
+  customServices: () => request('/custom-services'),
+  createCustomService: (value) =>
+    request('/custom-services', { method: 'POST', body: JSON.stringify(value) }),
+  updateCustomService: (id, value) =>
+    request(`/custom-services/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(value),
+    }),
+  deleteCustomService: (id) =>
+    request(`/custom-services/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   watchlist: () => request('/watchlist'),
   addWatch: (item) => request('/watchlist', { method: 'POST', body: JSON.stringify(item) }),
   removeWatch: (id) => request(`/watchlist/${encodeURIComponent(id)}`, { method: 'DELETE' }),

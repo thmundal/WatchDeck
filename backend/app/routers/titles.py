@@ -56,4 +56,4 @@ def episodes(
     season_id: str,
     region: str = Query(default_factory=lambda: get_settings().default_region),
 ) -> list[Episode]:
-    return service.episodes(season_id, region)
+    return service.episodes(title_id, season_id, region)

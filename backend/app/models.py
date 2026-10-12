@@ -1,4 +1,5 @@
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -39,6 +40,10 @@ class Offer(BaseModel):
     quality: str | None = None
     price: float | None = None
     currency: str | None = None
+    resolved: bool = Field(
+        default=False,
+        description="True when a custom service's get_url() chose this URL",
+    )
 
 
 class Trailer(BaseModel):
@@ -52,6 +57,42 @@ class AppSettings(BaseModel):
     provider_priority: list[str] = Field(
         default_factory=list,
         description="Ordered provider technical names to prefer when watching",
+    )
+
+
+class CustomService(BaseModel):
+    """A streaming service watchdeck knows nothing about from JustWatch.
+
+    Each entry is a template for building a search link, because there is no
+    availability data for the service: watchdeck cannot claim a title is on it,
+    only offer to look it up.
+    """
+
+    id: str = Field(description="Slug used as the provider id and the filename")
+    name: str = Field(description="Display name, e.g. 'Example TV'")
+    search_url: str = Field(
+        description="Search URL template; must contain the {query} placeholder"
+    )
+    query: str = Field(
+        default="{title}",
+        description="Query template: {title} and {year} are substituted",
+    )
+    region: str | None = Field(
+        default=None, description="2-letter region code, or null for all regions"
+    )
+    monetization: str = Field(
+        default="CUSTOM",
+        description=(
+            "Grouping label and offer ranking. Anything other than "
+            "FLATRATE/FREE/ADS/RENT/BUY ranks last and is shown under its own "
+            "heading, so use a word here to label it (e.g. 'Library', 'Search')"
+        ),
+    )
+    quality: str | None = None
+    homepage: str | None = None
+    source: Literal["json", "python"] = Field(
+        default="json",
+        description="'python' when the service is defined by SERVICE in <id>.py; read-only in the UI",
     )
 
 

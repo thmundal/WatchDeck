@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
-from app import prefs
+from app import custom_services, prefs
 from app.cache import cache_get, cache_key, cache_set
 from app.datasources.base import Filters
 from app.datasources.justwatch import JustWatchSource
@@ -67,13 +67,13 @@ def providers(region: str) -> list[Provider]:
 
 
 def available_providers(region: str) -> list[Provider]:
-    """All providers JustWatch knows for a region (used by the settings page)."""
+    """All providers JustWatch knows for a region, plus custom services."""
     key = cache_key("providers-all", region)
     cached = cache_get(key)
     if cached is None:
         cached = [p.model_dump() for p in justwatch.providers(region)]
         cache_set(key, cached)
-    return [Provider(**p) for p in cached]
+    return [Provider(**p) for p in cached] + custom_services.providers(region)
 
 
 def resolve_filters(
@@ -263,7 +263,13 @@ def offers(title_id: str, region: str) -> list[Offer]:
     if cached is None:
         cached = [o.model_dump() for o in justwatch.offers(title_id, region)]
         cache_set(key, cached)
-    return [Offer(**o) for o in cached]
+    known = [Offer(**o) for o in cached]
+    # Custom services are merged after the cached JustWatch read, so adding or
+    # editing a service file takes effect without waiting for the cache.
+    title = title_details(title_id, region)
+    if title is None:
+        return known
+    return known + custom_services.offers(title, region)
 
 
 def trailer(title_id: str, region: str) -> Trailer | None:
@@ -286,18 +292,45 @@ def seasons(title_id: str, region: str) -> list[Season]:
     return [Season(**s) for s in cached]
 
 
-def episodes(season_id: str, region: str) -> list[Episode]:
-    key = cache_key("episodes", region, id=season_id)
+def _episodes_raw(season_id: str, region: str) -> list[dict]:
+    """JustWatch episodes for a season, with their offers, cached as plain data."""
+    key = cache_key("episodes-raw", region, id=season_id)
     cached = cache_get(key)
     if cached is None:
-        raw = justwatch.episodes(season_id, region)
-        built = []
-        for item in raw:
-            available = item.pop("offers", [])
-            built.append(Episode(offer=_pick_offer(available), **item))
-        cached = [e.model_dump() for e in built]
+        cached = []
+        for item in justwatch.episodes(season_id, region):
+            item = dict(item)
+            item["offers"] = [o.model_dump() for o in item["offers"]]
+            cached.append(item)
         cache_set(key, cached)
-    return [Episode(**e) for e in cached]
+    return cached
+
+
+def episodes(title_id: str, season_id: str, region: str) -> list[Episode]:
+    """Episodes of a season, each with the offer to play it.
+
+    Not cached as a whole: custom services can change their answer, and their
+    hooks run per episode. The JustWatch data underneath is cached.
+    """
+    raw = _episodes_raw(season_id, region)
+    title = title_details(title_id, region)
+    result = []
+    for item in raw:
+        jw_offers = [Offer(**o) for o in item["offers"]]
+        custom = []
+        if title is not None:
+            custom = custom_services.offers(
+                title,
+                region,
+                episode={
+                    "season": item.get("season_number"),
+                    "episode": item.get("episode_number"),
+                    "episode_title": item.get("title"),
+                },
+            )
+        fields = {k: v for k, v in item.items() if k != "offers"}
+        result.append(Episode(offer=_pick_offer(jw_offers + custom), **fields))
+    return result
 
 
 _MONETIZATION_ORDER = {"FLATRATE": 0, "FREE": 1, "ADS": 2, "RENT": 3, "BUY": 4}
@@ -323,13 +356,23 @@ def _priority_matches(entry: str, provider: str) -> bool:
 
 
 def _pick_offer(available: list[Offer]) -> Offer | None:
-    """Pick the best offer from a list, honouring the user's provider priority."""
+    """Pick the offer to play, in this order:
+
+    1. the first service in the user's priority list that has an offer
+       (custom services included);
+    2. otherwise a custom service whose get_url() resolved a specific URL,
+       which is more useful than an unprioritised default;
+    3. otherwise the best offer overall.
+    """
     if not available:
         return None
     for entry in prefs.load().provider_priority:
         candidates = [o for o in available if _priority_matches(entry, o.provider)]
         if candidates:
             return _best_offer(candidates)
+    resolved = [o for o in available if o.resolved]
+    if resolved:
+        return _best_offer(resolved)
     return _best_offer(available)
 
 

@@ -5,6 +5,7 @@
     ADS: 'With ads',
     RENT: 'Rent',
     BUY: 'Buy',
+    CUSTOM: 'Custom',
   }
 
   let { offers = [] } = $props()
@@ -22,6 +23,18 @@
       .concat(Object.entries(groups).filter(([k]) => !order.includes(k)))
   })
 
+  // Custom services (fetch_rank gap) are grouped separately with a distinctive colour.
+  function label(key) {
+    return (
+      MONETIZATION_LABELS[key] ||
+      key.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    )
+  }
+
+  function isCustom(key) {
+    return !(key in MONETIZATION_LABELS)
+  }
+
   function price(offer) {
     if (offer.price == null) return ''
     const currency = offer.currency ? `${offer.currency} ` : ''
@@ -31,8 +44,8 @@
 
 {#if offers.length}
   {#each grouped as [monetization, list]}
-    <div class="group">
-      <span class="label">{MONETIZATION_LABELS[monetization] || monetization}</span>
+    <div class="group" class:custom={isCustom(monetization)}>
+      <span class="label">{label(monetization)}</span>
       <div class="buttons">
         {#each list as offer, i (offer.provider + i)}
           <a class="offer" href={offer.url}>
@@ -79,6 +92,17 @@
   }
   .offer:hover {
     border-color: #3b82f6;
+  }
+  .group.custom .label {
+    color: #c4b5fd;
+  }
+  .group.custom .offer {
+    background: #1e1b33;
+    border-color: #4c3f7a;
+    border-style: dashed;
+  }
+  .group.custom .offer:hover {
+    border-color: #8b5cf6;
   }
   .price,
   .quality {

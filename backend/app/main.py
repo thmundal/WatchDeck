@@ -10,6 +10,7 @@ from app import cache
 from app.config import get_settings
 from app.routers import (
     browse,
+    custom_services,
     genres,
     providers,
     regions,
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
         browse,
         search,
         titles,
+        custom_services,
         settings,
         watchlist,
     ):

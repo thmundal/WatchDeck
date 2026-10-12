@@ -1,13 +1,16 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app import prefs, service
+from app import custom_services, prefs, service
 from app.datasources.base import Filters
 from app.deeplinks import play_url
 from app.main import app
 from app.models import (
     AppSettings,
     BrowsePage,
+    CustomService,
     Episode,
     Genre,
     MediaType,
@@ -212,7 +215,7 @@ def test_seasons_and_episodes(client, monkeypatch):
     monkeypatch.setattr(
         service,
         "episodes",
-        lambda sid, region: [
+        lambda tid, sid, region: [
             Episode(
                 id="tse1",
                 title="Pilot",
@@ -240,7 +243,7 @@ def test_seasons_and_episodes(client, monkeypatch):
 
 def test_seasons_empty_for_movies(client, monkeypatch):
     monkeypatch.setattr(service, "seasons", lambda tid, region: [])
-    monkeypatch.setattr(service, "episodes", lambda sid, region: [])
+    monkeypatch.setattr(service, "episodes", lambda tid, sid, region: [])
     assert client.get("/api/titles/tm10/seasons").json() == []
     assert client.get("/api/titles/tm10/seasons/tss1/episodes").json() == []
 
@@ -287,3 +290,177 @@ def test_watchlist_flow(client):
     assert len(client.get("/api/watchlist").json()) == 1
     assert client.delete("/api/watchlist/tm10").status_code == 204
     assert client.get("/api/watchlist").json() == []
+
+
+CUSTOM = CustomService(
+    id="example-tv",
+    name="Example TV",
+    search_url="https://example.tv/search?q={query}",
+)
+
+
+@pytest.fixture
+def services_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(custom_services, "SERVICES_DIR", tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def no_cache(monkeypatch):
+    """Stop service.offers from reading/writing the shared SQLite cache."""
+    monkeypatch.setattr(service, "cache_get", lambda key: None)
+    monkeypatch.setattr(service, "cache_set", lambda key, value: None)
+    monkeypatch.setattr(
+        service,
+        "title_details",
+        lambda tid, region: Title(id="tm10", title="The Matrix", year=1999),
+    )
+    monkeypatch.setattr(service.justwatch, "offers", lambda tid, region: [SAMPLE_OFFER.model_copy()])
+    monkeypatch.setattr(
+        prefs, "load", lambda: AppSettings(provider_priority=[])
+    )
+
+
+def _service(**updates) -> CustomService:
+    return CUSTOM.model_copy(update=updates)
+
+
+def test_offers_merge_custom_services(services_dir, no_cache):
+    custom_services.write(CUSTOM)
+    merged = service.offers("tm10", "NO")
+    assert [o.provider for o in merged] == ["netflix", "example-tv"]
+    assert merged[1].url == "https://example.tv/search?q=The+Matrix"
+
+
+def test_custom_service_wins_when_prioritised(services_dir, no_cache, monkeypatch):
+    custom_services.write(CUSTOM)
+    monkeypatch.setattr(
+        prefs, "load", lambda: AppSettings(provider_priority=["example-tv"])
+    )
+    assert service.watch_offer("tm10", "NO").provider == "example-tv"
+
+
+def test_custom_service_loses_to_real_offer_without_priority(services_dir, no_cache):
+    custom_services.write(CUSTOM)
+    assert service.watch_offer("tm10", "NO").provider == "netflix"
+
+
+def test_custom_service_ranks_below_every_known_monetization(services_dir, no_cache):
+    custom_services.write(CUSTOM)
+    for monetization in ("FLATRATE", "FREE", "ADS", "RENT", "BUY"):
+        offers = [
+            Offer(
+                provider=monetization,
+                provider_name=monetization,
+                monetization=monetization,
+                url=f"https://{monetization}.test",
+            ),
+            *custom_services.offers(
+                Title(id="x", title="The Matrix", year=1999), "NO"
+            ),
+        ]
+        assert service._pick_offer(offers).provider == monetization
+
+
+def test_custom_service_region_gate(services_dir, no_cache):
+    custom_services.write(_service(region="SE"))
+    assert [o.provider for o in service.offers("tm10", "NO")] == ["netflix"]
+    assert [o.provider for o in service.offers("tm10", "SE")] == [
+        "netflix",
+        "example-tv",
+    ]
+
+
+def test_custom_query_templates_are_encoded():
+    service_only = CUSTOM.model_copy(update={"query": "{title}"})
+    both = CUSTOM.model_copy(update={"query": "{title} {year}"})
+    matrix = Title(id="x", title="The Matrix", year=1999)
+    undated = Title(id="x", title="Untitled: A Movie")
+
+    assert custom_services._build_query(service_only, matrix) == "The+Matrix"
+    assert custom_services._build_query(both, matrix) == "The+Matrix+1999"
+    # no year must not leave a dangling space or a stray %20
+    assert custom_services._build_query(both, undated) == "Untitled%3A+A+Movie"
+
+    assert custom_services._offer_for(both, matrix).url == (
+        "https://example.tv/search?q=The+Matrix+1999"
+    )
+
+
+def test_custom_validation_rejects_bad_definitions():
+    for bad in (
+        CUSTOM.model_copy(update={"id": "Bad Id"}),
+        CUSTOM.model_copy(update={"name": ""}),
+        CUSTOM.model_copy(update={"search_url": "https://example.tv/s?q="}),
+        CUSTOM.model_copy(update={"search_url": "ftp://example.tv/s?q={query}"}),
+        CUSTOM.model_copy(
+            update={"search_url": "https://e.tv/s?q={query}&x={oops}"}
+        ),
+        CUSTOM.model_copy(update={"query": "{title} {nope}"}),
+        CUSTOM.model_copy(update={"region": "norway"}),
+        CUSTOM.model_copy(update={"id": "netflix"}),
+    ):
+        with pytest.raises(ValueError):
+            custom_services.validate(bad)
+
+
+def test_custom_services_only_in_available_providers(client, services_dir):
+    custom_services.write(CUSTOM)
+    listed = [p["id"] for p in client.get("/api/providers", params={"region": "NO"}).json()]
+    available = [
+        p["id"]
+        for p in client.get("/api/providers", params={"region": "NO", "all": "true"}).json()
+    ]
+    assert "example-tv" not in listed
+    assert "example-tv" in available
+def test_custom_services_crud_endpoints(client, services_dir):
+    empty = client.get("/api/custom-services").json()
+    assert empty == []
+
+    created = client.post("/api/custom-services", json=CUSTOM.model_dump())
+    assert created.status_code == 201
+    assert (services_dir / "example-tv.json").exists()
+
+    duplicate = client.post("/api/custom-services", json=CUSTOM.model_dump())
+    assert duplicate.status_code == 409
+
+    listed = client.get("/api/custom-services").json()
+    assert [s["name"] for s in listed] == ["Example TV"]
+
+    # id is immutable, everything else is editable
+    renamed = client.put(
+        "/api/custom-services/example-tv",
+        json=CUSTOM.model_copy(update={"name": "Example TV+"}).model_dump(),
+    )
+    assert renamed.json()["name"] == "Example TV+"
+
+    re_ided = client.put(
+        "/api/custom-services/example-tv",
+        json=CUSTOM.model_copy(update={"id": "other-id"}).model_dump(),
+    )
+    assert re_ided.status_code == 422
+
+    missing = client.put(
+        "/api/custom-services/nope", json=CUSTOM.model_dump()
+    )
+    assert missing.status_code == 404
+
+    bad = client.post(
+        "/api/custom-services",
+        json=CUSTOM.model_copy(update={"id": "ok", "search_url": "https://x.tv/?q=1"}).model_dump(),
+    )
+    assert bad.status_code == 422
+
+    assert client.delete("/api/custom-services/example-tv").status_code == 204
+    assert client.get("/api/custom-services").json() == []
+    assert client.delete("/api/custom-services/example-tv").status_code == 404
+
+
+def test_custom_services_skip_malformed_files(client, services_dir):
+    (services_dir / "broken.json").write_text("{ not json", "utf-8")
+    (services_dir / "bad-shape.json").write_text('{"id": "x"}', "utf-8")
+    (services_dir / "good.json").write_text(
+        json.dumps(CUSTOM.model_dump()), "utf-8"
+    )
+    names = [s["name"] for s in client.get("/api/custom-services").json()]
+    assert names == ["Example TV"]

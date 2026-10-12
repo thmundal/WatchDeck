@@ -1,0 +1,58 @@
+# Copy to <id>.py (the filename must match the service id) to customise a service.
+#
+# A .py file can provide any of:
+#   SERVICE    a dict with the JSON fields. Defines the service in code (read-only in the UI).
+#   FETCH      "json" or "text". watchdeck requests the service's search URL and
+#              passes the body to get_url() as `response`. Omit to skip the request.
+#   FETCH_TTL  seconds to cache the search response (default: CACHE_TTL_SECONDS).
+#   get_url    returns the final URL for the title. Return None to keep the template.
+#
+# Fetched responses are cached, so the service is not hit on every page view.
+# A failed request passes response=None; the hook must handle that.
+
+SERVICE = {
+    "name": "Example TV",
+    "search_url": "https://example.tv/api/search?q={query}",
+    "query": "{title} {year}",
+    "monetization": "Library",
+}
+
+FETCH = "json"
+FETCH_TTL = 3600
+
+
+def _show_id(response, title):
+    for hit in (response or {}).get("results", []):
+        if hit.get("title", "").lower() == title.title.lower() and hit.get("year") == title.year:
+            return hit["id"]
+    return None
+
+
+def get_url(title, region, default_url, service, response, query,
+            season=None, episode=None, episode_title=None):
+    """Build the title's URL from the search results.
+
+    title          app.models.Title: .title, .year, .id, .media_type
+    region         2-letter region code, e.g. "NO"
+    default_url    the search URL that was requested
+    service        app.models.CustomService for this entry
+    response       parsed JSON from default_url, or None if the request failed
+    query          the searched text, e.g. "The Matrix 1999"
+    season         season number when resolving an episode, else None
+    episode        episode number when resolving an episode, else None
+    episode_title  episode title when resolving an episode, else None
+    """
+    if response is None:
+        return None  # service unreachable: keep the search link
+    if episode is not None:
+        # Episode lookup: `title` is the show. Link straight to the episode.
+        show_id = _show_id(response, title)
+        if show_id is None:
+            return None
+        return f"https://example.tv/watch/{show_id}?s={season}&e={episode}"
+    # Filter the service's hits down to the title that was searched for.
+    wanted_title, wanted_year = title.title.lower(), title.year
+    for hit in response.get("results", []):
+        if hit.get("year") == wanted_year and hit.get("title", "").lower() == wanted_title:
+            return f"https://example.tv/watch/{hit['id']}"
+    return None  # no exact match: keep the search link

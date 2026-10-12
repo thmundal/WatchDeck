@@ -15,6 +15,11 @@ frontend/dist/
 .env
 settings.json
 
+# Custom service definitions (see backend/custom_services/README.md)
+backend/custom_services/*.json
+backend/custom_services/*.py
+
+
 # Editor / OS
 .DS_Store
 .vscode/

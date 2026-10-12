@@ -17,6 +17,16 @@
   let inWatchlist = $derived($watchlist.some((i) => i.title_id === id))
 
   const WATCH_LABELS = { FLATRATE: 'Watch', FREE: 'Watch free', ADS: 'Watch', RENT: 'Rent', BUY: 'Buy' }
+  const KNOWN_MONETIZATIONS = ['FLATRATE', 'FREE', 'ADS', 'RENT', 'BUY']
+
+  // Custom services only offer a search link, so say so instead of claiming a stream.
+  function isCustom(offer) {
+    return offer && !KNOWN_MONETIZATIONS.includes(offer.monetization)
+  }
+
+  function watchLabel(offer) {
+    return isCustom(offer) ? 'Look up' : WATCH_LABELS[offer.monetization] || 'Watch'
+  }
 
   async function load(titleId, r) {
     loading = true
@@ -83,8 +93,8 @@
             class="watch-now"
             href={watchOffer.play_url || watchOffer.url}
           >
-            <span class="play" aria-hidden="true">▶</span>
-            {WATCH_LABELS[watchOffer.monetization] || 'Watch'} on {watchOffer.provider_name}
+            <span class="play" aria-hidden="true">{isCustom(watchOffer) ? '⌕' : '▶'}</span>
+            {watchLabel(watchOffer)} on {watchOffer.provider_name}
           </a>
         {:else if !loading}
           <p class="status">Not available to stream in this region.</p>
