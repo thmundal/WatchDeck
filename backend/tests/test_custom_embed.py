@@ -11,12 +11,14 @@ TITLE = Title(id="tm1", title="The Matrix", year=1999)
 
 @pytest.fixture
 def services_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(custom_services, "SERVICES_DIR", tmp_path)
+    monkeypatch.setattr(custom_services, "PLUGINS_DIR", tmp_path)
     return tmp_path
 
 
 def write_py(dir_, source, stem="svc"):
-    (dir_ / f"{stem}.py").write_text(source, "utf-8")
+    folder = dir_ / stem
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "service.py").write_text(source, "utf-8")
 
 
 def test_embed_defaults_to_false(services_dir):
@@ -73,7 +75,9 @@ def test_member_embed_can_turn_it_on_without_plugin_flag(services_dir):
 
 
 def test_json_service_can_set_embed(services_dir):
-    (services_dir / "plain.json").write_text(
+    folder = services_dir / "plain"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "service.json").write_text(
         json.dumps(
             {
                 "id": "plain",

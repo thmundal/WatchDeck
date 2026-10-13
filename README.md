@@ -77,14 +77,17 @@ cd backend && ./.venv/bin/python -m pytest
 ## Configuration
 
 See `.env.example`. Key options: `TMDB_API_KEY`, `DEFAULT_REGION`, `HOST`,
-`PORT`, `CACHE_TTL_SECONDS`.
+`PORT`, `CACHE_TTL_SECONDS`, `PLUGINS_DIR`.
 
-**Custom services** live in `backend/custom_services/` — one JSON file per
-service, for providers JustWatch doesn't index. Add them by hand there, or in
-Settings → Custom services. A Python plugin can also run a `get_url` hook, define
+**Custom services** are plugins: each is its own folder named after the service
+id, in the plugins directory (`backend/plugins/` by default), for providers
+JustWatch doesn't index. A folder holds a `service.json`, or a Python script
+(any name) defining `SERVICE`, or both. Add them by hand there, or in
+Settings → Custom services. Set `PLUGINS_DIR` to keep them in a separate
+directory or git repository. A Python plugin can also run a `get_url` hook, define
 a **collection** (`MEMBERS`) that fans one search out to several similar services,
 or set `EMBED = True` to play a service's offers in a built-in player overlay. See
-`backend/custom_services/README.md` for the format.
+`backend/plugins/README.md` for the format.
 
 ## API
 
@@ -124,8 +127,8 @@ or set `EMBED = True` to play a service's offers in a built-in player overlay. S
 - [`docs/extending.md`](docs/extending.md) — recipes: adding a streaming
   service, a data source, an API endpoint, a frontend route, or a filter, plus
   Svelte 5 gotchas.
-- [`backend/custom_services/README.md`](backend/custom_services/README.md) — the
-  custom-service file format, for services JustWatch doesn't know about.
+- [`backend/plugins/README.md`](backend/plugins/README.md) — the
+  plugin format, for services JustWatch doesn't know about.
 
 ## Attribution
 

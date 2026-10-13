@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     tmdb_api_key: str = ""
     db_path: Path = BACKEND_DIR / "watchdeck.db"
     frontend_dist: Path = REPO_DIR / "frontend" / "dist"
+    plugins_dir: Path = BACKEND_DIR / "plugins"
     cache_ttl_seconds: int = 6 * 60 * 60
     http_timeout_seconds: float = 15.0
 

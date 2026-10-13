@@ -21,7 +21,7 @@ BASE = {
 
 @pytest.fixture
 def services_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(custom_services, "SERVICES_DIR", tmp_path)
+    monkeypatch.setattr(custom_services, "PLUGINS_DIR", tmp_path)
     return tmp_path
 
 
@@ -32,11 +32,15 @@ def client(services_dir):
 
 
 def write_json(dir_, data=BASE):
-    (dir_ / f"{data['id']}.json").write_text(json.dumps(data), "utf-8")
+    folder = dir_ / data["id"]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "service.json").write_text(json.dumps(data), "utf-8")
 
 
-def write_py(dir_, service_id, source):
-    path = dir_ / f"{service_id}.py"
+def write_py(dir_, service_id, source, stem="service"):
+    folder = dir_ / service_id
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{stem}.py"
     path.write_text(source, "utf-8")
     return path
 
@@ -139,7 +143,7 @@ def test_python_defined_service_without_json(services_dir):
     assert offer.url == "https://code.tv/?q=The+Matrix&lang=en"
 
 
-def test_python_service_id_must_match_filename(services_dir):
+def test_python_service_id_must_match_folder(services_dir):
     write_py(
         services_dir,
         "right-name",
@@ -151,8 +155,9 @@ def test_python_service_id_must_match_filename(services_dir):
 def test_underscore_files_are_helpers_not_services(services_dir):
     write_py(
         services_dir,
-        "_shared",
-        "SERVICE = {'id': '_shared', 'name': 'X', 'search_url': 'https://x.tv/?q={query}'}\n",
+        "example-tv",
+        "SERVICE = {'name': 'X', 'search_url': 'https://x.tv/?q={query}'}\n",
+        stem="_shared",
     )
     assert custom_services.load() == []
 
@@ -191,10 +196,10 @@ def test_python_defined_service_is_read_only_through_the_api(client, services_di
         json={"id": "code-only", "name": "Renamed", "search_url": "https://code.tv/?q={query}"},
     )
     assert edited.status_code == 422
-    assert "code-only.py" in edited.json()["detail"]
+    assert "code-only/" in edited.json()["detail"]
 
     assert client.delete("/api/custom-services/code-only").status_code == 422
-    assert (services_dir / "code-only.py").exists()
+    assert (services_dir / "code-only" / "service.py").exists()
 
     assert (
         client.post(
@@ -213,5 +218,7 @@ def test_json_services_are_never_marked_python(client, services_dir):
 def test_source_is_not_written_to_json(client, services_dir):
     created = client.post("/api/custom-services", json=dict(BASE))
     assert created.status_code == 201
-    on_disk = json.loads((services_dir / "example-tv.json").read_text("utf-8"))
+    on_disk = json.loads(
+        (services_dir / "example-tv" / "service.json").read_text("utf-8")
+    )
     assert "source" not in on_disk

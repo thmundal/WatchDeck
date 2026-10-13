@@ -94,8 +94,23 @@ instead — see the next section.
 
 For services JustWatch doesn't index, watchdeck synthesises a **search link**
 rather than claimed availability, because it has no data to say the service
-carries the title. One JSON file per service, in `backend/custom_services/`, with
-the file format documented in `backend/custom_services/README.md`.
+carries the title. Each plugin is its own folder, named after the service **id**,
+in the plugins directory; the format is documented in
+`backend/plugins/README.md`.
+
+```
+plugins/
+├── example-tv/          <- id "example-tv"
+│   └── service.json     <- JSON definition (editable in Settings)
+└── example-library/     <- id "example-library"
+    └── service.py        <- Python entry script (read-only in Settings)
+```
+
+The directory is configurable: set `plugins_dir` (env `PLUGINS_DIR`) in `.env` to
+keep your plugins elsewhere — for example a separate, private git repository —
+while the repo ships the tracked `README.md` and `*.example` files. Defaults to
+`backend/plugins/` when unset. One folder can hold both a `service.json` and a
+script that only adds a `get_url` hook.
 
 ```jsonc
 {
@@ -112,8 +127,8 @@ the file format documented in `backend/custom_services/README.md`.
 
 Key fields:
 
-- `id` — slug, also the filename. **Immutable after creation**, because
-  `provider_priority` refers to it.
+- `id` — slug and folder name. Optional in the JSON (the folder name wins).
+  **Immutable after creation**, because `provider_priority` refers to it.
 - `search_url` — must contain `{query}`, must be http(s).
 - `query` — placeholders `{title}` and `{year}`; extra whitespace collapses.
 - `monetization` — sets both the ranking and the section heading. Anything that
@@ -121,10 +136,10 @@ Key fields:
   never hijack the main Watch button unless prioritised, and the value is used as
   the group label (`"Library"` → a **Library** heading).
 
-**Two ways to add them.** Either drop a file into `backend/custom_services/`, or
-use **Settings → Custom services** in the browser, which reads and writes the same
-files. Both are picked up live — no restart, no cache clear (the merge happens
-after the JustWatch cache read in `service.offers()`).
+**Two ways to add them.** Either drop a folder with a `service.json` into the
+plugins directory, or use **Settings → Custom services** in the browser, which
+reads and writes the same files. Both are picked up live — no restart, no cache
+clear (the merge happens after the JustWatch cache read in `service.offers()`).
 
 **Endpoints:** `GET`/`POST /api/custom-services`, `PUT`/`DELETE
 /api/custom-services/{id}`. Validation rejects a `search_url` without `{query}`,
@@ -135,28 +150,29 @@ To extend, see `backend/app/custom_services.py`:
 - `validate()` — the rules above
 - `offers(title, region)` — builds the `Offer`s
 - `providers(region)` — exposes them to the Settings priority list
-- `load()` — reads/validates every file, skipping bad ones with a warning
+- `load()` — reads/validates every plugin folder, skipping bad ones with a warning
 
-**Python hooks.** When a template can't produce the right link, add
-`backend/custom_services/<id>.py` next to the JSON. It can define:
+**Python hooks.** When a template can't produce the right link, add a `.py`
+script to the plugin folder (any name; a leading `_` or `.` marks a helper that is
+ignored). It can define:
 
 - `get_url(title, region, default_url, service, response)`, which returns the final URL, or `None` to keep the template. It can also take `query` (the searched text, e.g. `The Matrix 1999`) and `search_url` as keyword arguments, so it can filter the service's hits by title and year.
 - `FETCH = "json"` or `"text"`, which makes watchdeck request the search URL and pass the body to `get_url` as `response` (`None` if the request failed). Responses are cached, with `FETCH_TTL` as an optional override.
 - `SERVICE = {...}`, which defines the service in code and makes it read-only in the UI.
 
 Hooks also run per episode for shows, with `season`, `episode` and `episode_title` as keyword arguments. A hook that resolves a URL beats an unprioritised default; priority still comes first. A failing hook falls back to the template instead of breaking the page. See
-`backend/custom_services/example-hook.py.example` for a worked example.
+`backend/plugins/example-hook/service.py.example` for a worked example.
 
 **Collections.** A plugin can define several providers that share one search API,
-instead of copying the file per service. Define `MEMBERS` (a list of
-`{"id", "name", ...}` dicts) in the `.py`; watchdeck fetches once and calls
+instead of copying the script per service. Define `MEMBERS` (a list of
+`{"id", "name", ...}` dicts) in the script; watchdeck fetches once and calls
 `get_url` once per member, passing that member's dict as the `member` keyword.
 Each member becomes its own `Offer` and its own entry in Settings → Preferred
 order (by member `id`), while all members inherit the service's `monetization`
 so they share one group heading. The collection itself is not a provider. Member
 ids are validated as unique slugs that don't shadow a built-in provider.
 Collections are Python-only, so they are read-only in the UI. See
-`backend/custom_services/example-collection.py.example`.
+`backend/plugins/example-collection/service.py.example`.
 
 **Embedded players.** Set `EMBED = True` in a plugin (or `"embed": True` in
 `SERVICE`, or a member's own `"embed"` key) when the service's offers are embed

@@ -30,7 +30,7 @@ class FakeResponse:
 
 @pytest.fixture
 def services_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(custom_services, "SERVICES_DIR", tmp_path)
+    monkeypatch.setattr(custom_services, "PLUGINS_DIR", tmp_path)
     return tmp_path
 
 
@@ -67,11 +67,15 @@ def http(monkeypatch):
 
 
 def write_json(dir_):
-    (dir_ / "example-tv.json").write_text(json.dumps(BASE), "utf-8")
+    folder = dir_ / "example-tv"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "service.json").write_text(json.dumps(BASE), "utf-8")
 
 
 def write_hook(dir_, source):
-    (dir_ / "example-tv.py").write_text(source, "utf-8")
+    folder = dir_ / "example-tv"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "service.py").write_text(source, "utf-8")
 
 
 JSON_HOOK = (
@@ -225,7 +229,7 @@ def test_invalid_fetch_ttl_uses_default(services_dir, http, memory_cache):
 
 def test_hook_edit_is_picked_up_without_refetching_stale_hook(services_dir, http, memory_cache):
     write_json(services_dir)
-    path = services_dir / "example-tv.py"
+    path = services_dir / "example-tv" / "service.py"
     path.write_text(JSON_HOOK, "utf-8")
     assert custom_services.offers(TITLE, "NO")[0].url.endswith("/4711/the-matrix-1999")
 

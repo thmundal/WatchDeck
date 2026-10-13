@@ -229,11 +229,12 @@
   <h2>Custom services</h2>
   <p class="hint">
     Services JustWatch doesn't know about. watchdeck can't confirm they carry a
-    title, so it offers a <strong>search link</strong> instead. Each service is one
-    JSON file in <code>backend/custom_services/</code> — you can also add them there
-    directly. A Python plugin can define a <strong>collection</strong>: one search that
-    fans out to several providers. Those show their members here and are edited in
-    their <code>.py</code> file.
+    title, so it offers a <strong>search link</strong> instead. Each plugin is its
+    own folder named after the service id in <code>backend/plugins/</code>, holding a
+    <code>service.json</code> — you can also add them there directly. A Python plugin
+    can define a <strong>collection</strong>: one search that fans out to several
+    providers. Those show their members here and are edited in their
+    <code>.py</code> file.
   </p>
 
   {#if servicesLoading}

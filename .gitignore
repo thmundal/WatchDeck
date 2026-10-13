@@ -15,9 +15,10 @@ frontend/dist/
 .env
 settings.json
 
-# Custom service definitions (see backend/custom_services/README.md)
-backend/custom_services/*.json
-backend/custom_services/*.py
+# Custom service plugins (see backend/plugins/README.md): every plugin is a
+# folder; its service.json / *.py files are yours and stay out of the repo.
+backend/plugins/**/*.json
+backend/plugins/**/*.py
 
 
 # Editor / OS

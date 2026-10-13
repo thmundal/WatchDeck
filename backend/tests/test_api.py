@@ -53,6 +53,21 @@ def client(monkeypatch):
         "providers",
         lambda region: [Provider(id="netflix", name="Netflix", short_code="nfx")],
     )
+    monkeypatch.setattr(
+        service,
+        "provider_map",
+        lambda region: {
+            "netflix": Provider(
+                id="netflix", name="Netflix", technical_name="netflix", short_code="nfx", available=True
+            )
+        },
+    )
+    monkeypatch.setattr(
+        service,
+        "available_providers",
+        lambda region: [Provider(id="netflix", name="Netflix", short_code="nfx")]
+        + custom_services.providers(region),
+    )
     monkeypatch.setattr(service, "title_details", lambda tid, region: SAMPLE)
     monkeypatch.setattr(service, "offers", lambda tid, region: [SAMPLE_OFFER])
     monkeypatch.setattr(
@@ -262,12 +277,12 @@ def test_watch_and_episodes_forward_the_provider(client, monkeypatch):
     monkeypatch.setattr(service, "watch_offer", fake_watch)
     monkeypatch.setattr(service, "episodes", fake_episodes)
 
-    client.get("/api/titles/tm10/watch", params={"region": "NO", "provider": "vidrock"})
+    client.get("/api/titles/tm10/watch", params={"region": "NO", "provider": "custom-tv"})
     client.get(
         "/api/titles/tm10/seasons/tss1/episodes",
-        params={"region": "NO", "provider": "vidrock"},
+        params={"region": "NO", "provider": "custom-tv"},
     )
-    assert seen == {"watch": "vidrock", "episodes": "vidrock"}
+    assert seen == {"watch": "custom-tv", "episodes": "custom-tv"}
 
 
 def test_episodes_use_provider_priority(monkeypatch):
@@ -323,7 +338,7 @@ CUSTOM = CustomService(
 
 @pytest.fixture
 def services_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(custom_services, "SERVICES_DIR", tmp_path)
+    monkeypatch.setattr(custom_services, "PLUGINS_DIR", tmp_path)
     return tmp_path
 
 
@@ -441,7 +456,7 @@ def test_custom_services_crud_endpoints(client, services_dir):
 
     created = client.post("/api/custom-services", json=CUSTOM.model_dump())
     assert created.status_code == 201
-    assert (services_dir / "example-tv.json").exists()
+    assert (services_dir / "example-tv" / "service.json").exists()
 
     duplicate = client.post("/api/custom-services", json=CUSTOM.model_dump())
     assert duplicate.status_code == 409
@@ -479,10 +494,14 @@ def test_custom_services_crud_endpoints(client, services_dir):
 
 
 def test_custom_services_skip_malformed_files(client, services_dir):
-    (services_dir / "broken.json").write_text("{ not json", "utf-8")
-    (services_dir / "bad-shape.json").write_text('{"id": "x"}', "utf-8")
-    (services_dir / "good.json").write_text(
-        json.dumps(CUSTOM.model_dump()), "utf-8"
-    )
+    broken = services_dir / "broken"
+    broken.mkdir()
+    (broken / "service.json").write_text("{ not json", "utf-8")
+    bad_shape = services_dir / "bad-shape"
+    bad_shape.mkdir()
+    (bad_shape / "service.json").write_text('{"id": "x"}', "utf-8")
+    good = services_dir / "example-tv"
+    good.mkdir()
+    (good / "service.json").write_text(json.dumps(CUSTOM.model_dump()), "utf-8")
     names = [s["name"] for s in client.get("/api/custom-services").json()]
     assert names == ["Example TV"]

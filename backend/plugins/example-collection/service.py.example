@@ -1,10 +1,12 @@
-# Copy to <id>.py (the filename is the collection's id) to define a COLLECTION:
+# A plugin is a folder named after the collection's id, holding this script,
+# e.g. my-service/service.py (the script's own name is yours to choose). Copy
+# this file there to define a COLLECTION:
 # one plugin that searches once and fans out to several services that share the
 # same search API but build their links differently.
 #
-# A collection file provides:
+# A collection script provides:
 #   SERVICE    shared fields (search_url, query, monetization, ...) — the search
-#              that all members use. The filename is the id; omit "id" here.
+#              that all members use. The folder name is the id; omit "id" here.
 #   MEMBERS    a list of providers. Each needs an "id" and a "name"; any extra
 #              keys are yours and are handed to get_url as the `member` dict.
 #   FETCH      "json" or "text" — watchdeck requests the search URL once and
@@ -16,8 +18,8 @@
 #              override with its own "embed" key.
 
 SERVICE = {
-    "name": "Flickzone",
-    "search_url": "https://flickzone.org/api/search?q={query}",
+    "name": "Example Library",
+    "search_url": "https://library.example.com/api/search?q={query}",
     "query": "{title}",
     "monetization": "Library",  # shared group heading for every member
 }
@@ -31,16 +33,16 @@ EMBED = True
 # any placeholder names you like, they are just .format() fields.
 MEMBERS = [
     {
-        "id": "vidrock",
-        "name": "VidRock",
-        "movie_url": "https://vidrock.net/{kind}/{id}",
-        "show_url": "https://vidrock.net/{kind}/{id}/{season}/{episode}",
+        "id": "example-one",
+        "name": "Example One",
+        "movie_url": "https://one.example.com/{kind}/{id}",
+        "show_url": "https://one.example.com/{kind}/{id}/{season}/{episode}",
     },
     {
-        "id": "vidsrc-mov",
-        "name": "VidSrc.mov",
-        "movie_url": "https://vidsrc.mov/embed/{kind}/{id}",
-        "show_url": "https://vidsrc.mov/embed/{kind}/{id}/{season}/{episode}",
+        "id": "example-two",
+        "name": "Example Two",
+        "movie_url": "https://two.example.com/embed/{kind}/{id}",
+        "show_url": "https://two.example.com/embed/{kind}/{id}/{season}/{episode}",
     },
     # A member can opt out of embedding with "embed": False (it links out
     # instead), even when the collection sets EMBED = True above.

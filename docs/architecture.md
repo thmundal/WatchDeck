@@ -136,15 +136,19 @@ is what the Settings page feeds back.
 ### Custom services
 
 For services JustWatch doesn't know about, watchdeck has a second, separate
-mechanism: `backend/custom_services.py`, which reads one JSON file per service
-out of `backend/custom_services/`. Each file yields a synthesised `Offer` whose
-URL is a **search link** — watchdeck has no availability data for these, so it
-can only offer to look the title up, not claim it's there.
+mechanism: `backend/app/custom_services.py`, which reads one folder per plugin out of
+the configured plugins directory (`plugins_dir`, defaulting to `backend/plugins/`;
+override with `PLUGINS_DIR` to keep plugins outside the repo). A folder is named
+after the service id and holds a `service.json` and/or a Python entry script (any
+`.py` defining `SERVICE` or `get_url`; `_`/`.`-prefixed files are helpers). Each
+plugin yields a synthesised `Offer` whose URL is a **search link** — watchdeck has
+no availability data for these, so it can only offer to look the title up, not
+claim it's there.
 
 They hook in at exactly two places:
 
 - `service.offers()` appends custom offers to the JustWatch ones, **after** the
-  cache read, so adding or editing a file takes effect immediately.
+  cache read, so adding or editing a plugin takes effect immediately.
 - `service.available_providers()` appends custom `Provider`s so they can be added
   to the priority list in Settings.
 
@@ -156,7 +160,7 @@ Ranking: any `monetization` that isn't `FLATRATE`/`FREE`/`ADS`/`RENT`/`BUY`
 scores `99` in `_MONETIZATION_ORDER`, so custom offers sort **last** and only
 take over the main Watch button when explicitly prioritised. The same value is
 used as the section heading in the UI, so `"monetization": "Library"` renders a
-distinct **Library** group. See `backend/custom_services/README.md` for the file
+distinct **Library** group. See `backend/plugins/README.md` for the plugin
 format, and `docs/extending.md` §1b for how to extend this.
 
 A **collection** is one plugin that yields many offers: if its module defines

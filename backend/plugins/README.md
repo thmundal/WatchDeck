@@ -1,15 +1,47 @@
-# Custom services
+# Plugins (custom services)
 
-Each `.json` file in this directory defines **one** streaming service that
-JustWatch doesn't know about. Files are read on every request, so you can add
-or edit them live without restarting anything.
+Each **folder** in the plugins directory is one plugin, defining **one**
+streaming service (or, with a collection, a group of them) that JustWatch
+doesn't know about. Folders are read on every request, so you can add or edit
+plugins live without restarting anything.
 
-The service page (Settings → Custom services) reads and writes the `.json` files, so you can manage them either way. Editing a file by hand works; the
-browser just shows what it finds.
+A plugin folder is named after the service **id** and holds its definition —
+either a `service.json`, or a Python script (any name) that defines `SERVICE`.
+You can also mix them: a folder with a `service.json` plus a script that only
+defines a `get_url` hook.
+
+```
+plugins/
+├── example-tv/          <- id "example-tv"
+│   └── service.json     <- JSON definition (also editable in Settings)
+└── example-library/     <- id "example-library"
+    └── service.py       <- Python definition (read-only in Settings)
+```
+
+The service page (Settings → Custom services) reads and writes the
+`service.json` files, so you can manage JSON services either way. Editing a file
+by hand works; the browser just shows what it finds.
+
+## Where the plugins live
+
+By default they live in this directory, `backend/plugins/`. Because the plugins
+are yours, watchdeck lets you keep them somewhere else — e.g. in a separate,
+private git repository — and point at that directory instead:
+
+```
+# .env (read by the app and by deploy/watchdeck.service)
+PLUGINS_DIR=/path/to/watchdeck-plugins
+```
+
+That is the `plugins_dir` setting (`backend/app/config.py`). If it is unset,
+watchdeck falls back to this directory. Your plugins (`service.json`, `*.py`) are
+gitignored either way; the `README.md` and `*.example` files here are tracked
+documentation. Only folders directly under the plugins directory are scanned; a
+folder whose name starts with `.` or `_` is ignored.
 
 ## Format
 
-One service per file, named `<id>.json`:
+A JSON plugin is `<id>/service.json`:
 
 ```jsonc
 {
@@ -26,7 +58,7 @@ One service per file, named `<id>.json`:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `id` | yes | Lowercase slug (`a-z`, `0-9`, `-`). Also the filename. **Immutable after creation** — `provider_priority` refers to it |
+| `id` | no | Lowercase slug (`a-z`, `0-9`, `-`). Must match the folder name if given. **Immutable after creation** — `provider_priority` refers to it |
 | `name` | yes | Display name on the button |
 | `search_url` | yes | Must contain `{query}` and be `http://`/`https://` |
 | `query` | no (default `{title}`) | How the search terms are built. Placeholders: `{title}`, `{year}` |
@@ -61,12 +93,15 @@ It sets both **where the offer ranks** and **what the group heading says**.
 Keep it away from `FLATRATE` etc. unless you want the service treated as a real
 streaming option competing with Netflix and friends.
 
-## Python hooks (when the template isn't enough)
+## Python plugins (when the template isn't enough)
 
 Some services need the final URL worked out, not just a search link. For those,
-add a `<id>.py` file next to `<id>.json`. The filename must match the id.
+put a `.py` script in the plugin folder, next to `service.json` (or instead of
+it). The script name is yours to choose; watchdeck uses the one that defines
+`SERVICE`, else the one that defines `get_url`. Files whose names start with `_`
+or `.` are ignored, so you can keep helper modules beside the entry script.
 
-A `.py` file can provide any of these:
+A plugin script can provide any of these:
 
 | Name | Purpose |
 |---|---|
@@ -75,7 +110,7 @@ A `.py` file can provide any of these:
 | `FETCH_TTL = 3600` | Seconds to cache the search response. Defaults to `CACHE_TTL_SECONDS`. |
 | `EMBED = True` | Play this service's offers in an embedded player on the title page instead of opening the service. A collection member can override it with its own `"embed"` key. |
 | `get_url(..., query=..., search_url=...)` | Keyword context: `query` is the searched text before encoding (`"The Matrix 1999"`), `search_url` is the template. Declare them as parameters, or take `**ctx`. |
-| `SERVICE = {...}` | Defines the whole service in code, with the same fields as the JSON. Read-only in the UI. |
+| `SERVICE = {...}` | Defines the whole service in code, with the same fields as the JSON (omit `id`; the folder name is the id). Read-only in the UI. |
 
 Everything a hook can use:
 
@@ -111,8 +146,8 @@ from `default_url`, which is the search URL with the title filled in. If the req
 fails, `response` is `None`, so handle that case. Cached responses are reused for
 the TTL, and failures are not cached, so the next page view retries.
 
-Copy `example-hook.py.example` to start. Hooks reload when the file changes, so no
-restart is needed.
+Copy `example-hook/service.py.example` into a plugin folder to start. Hooks reload
+when the file changes, so no restart is needed.
 
 Hooks are your own code and run with the server's permissions. Failures are
 contained. If `get_url` raises, returns a non-URL, or the file has a syntax error,
@@ -124,26 +159,26 @@ A slow search response slows the title page. The request timeout is
 ## Collections (many services from one plugin)
 
 When several services share the **same search API** and differ only in how they
-build their links, don't copy the plugin N times. Write one `.py` that defines
+build their links, don't copy the plugin N times. Write one script that defines
 `MEMBERS`: watchdeck searches once, then calls `get_url` once per member with a
 `member` keyword argument.
 
 ```python
 SERVICE = {
-    "name": "Flickzone",
-    "search_url": "https://flickzone.org/api/search?q={query}",
+    "name": "Example Library",
+    "search_url": "https://library.example.com/api/search?q={query}",
     "query": "{title}",
     "monetization": "Library",          # shared heading for every member
 }
 FETCH = "json"
 
 MEMBERS = [
-    {"id": "vidrock", "name": "VidRock",
-     "movie_url": "https://vidrock.net/{kind}/{id}",
-     "show_url":  "https://vidrock.net/{kind}/{id}/{season}/{episode}"},
-    {"id": "vidsrc-mov", "name": "VidSrc.mov",
-     "movie_url": "https://vidsrc.mov/embed/{kind}/{id}",
-     "show_url":  "https://vidsrc.mov/embed/{kind}/{id}/{season}/{episode}"},
+    {"id": "example-one", "name": "Example One",
+     "movie_url": "https://one.example.com/{kind}/{id}",
+     "show_url":  "https://one.example.com/{kind}/{id}/{season}/{episode}"},
+    {"id": "example-two", "name": "Example Two",
+     "movie_url": "https://two.example.com/embed/{kind}/{id}",
+     "show_url":  "https://two.example.com/embed/{kind}/{id}/{season}/{episode}"},
 ]
 
 def get_url(title, region, default_url, service, response, member,
@@ -159,7 +194,7 @@ def get_url(title, region, default_url, service, response, member,
     return None
 ```
 
-Copy `example-collection.py.example` to start.
+Copy `example-collection/service.py.example` into a plugin folder to start.
 
 - Each member becomes **its own provider and its own offer**, so it appears on
   its own in the buttons and can be ranked separately in Settings → Preferred
@@ -173,12 +208,11 @@ Copy `example-collection.py.example` to start.
   search failed), that member falls back to the shared search link on its own —
   other members are unaffected.
 - The whole collection is Python-defined, so it is read-only in the UI: edit the
-  `.py` file. Members must be lowercase slugs and unique (no clash with built-in
+  script. Members must be lowercase slugs and unique (no clash with built-in
   providers or with each other).
 
-If you already added the same services as separate `.json`/`.py` entries, delete
-those files when you move to a collection, or the provider ids will appear twice
-in Settings.
+If you already added the same services as separate plugins, delete those folders
+when you move to a collection, or the provider ids will appear twice in Settings.
 
 Everything from the hook section above still applies inside `get_url`:
 `FETCH`/`FETCH_TTL`, the positional arguments, and the `query`, `search_url`,
@@ -195,7 +229,7 @@ SERVICE = {..., "embed": True}   # same thing, set in SERVICE instead
 ```
 
 ```python
-EMBED = True                     # set in the .py, applies to the whole service
+EMBED = True                     # set in the script, applies to the whole service
 ```
 
 - Precedence: a collection member's own `"embed"` key wins, then the plugin's
@@ -205,8 +239,8 @@ EMBED = True                     # set in the .py, applies to the whole service
   ```python
   EMBED = True
   MEMBERS = [
-      {"id": "vidsrc-mov", "name": "VidSrc.mov"},                 # embedded
-      {"id": "other", "name": "Other", "embed": False},           # opens the site
+      {"id": "example-one", "name": "Example One"},               # embedded
+      {"id": "example-two", "name": "Example Two", "embed": False},  # opens the site
   ]
   ```
 

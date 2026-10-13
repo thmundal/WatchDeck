@@ -13,13 +13,23 @@ from urllib.parse import quote_plus
 import httpx2
 
 from app.cache import cache_get, cache_key, cache_set
-from app.config import BACKEND_DIR, get_settings
+from app.config import get_settings
 from app.models import CustomService, Member, Offer, Provider, Title
 from app.providers.registry import get_provider
 
 logger = logging.getLogger(__name__)
 
-SERVICES_DIR = BACKEND_DIR / "custom_services"
+# Where plugins live. Each plugin is its own folder, named after the service
+# id, holding the Python entry script (any *.py that defines SERVICE or get_url)
+# and/or a service.json for a JSON-defined service. Configurable via the
+# plugins_dir setting (env PLUGINS_DIR), so plugins can sit outside the repo in
+# their own, separately versioned directory. Tests monkeypatch this module
+# attribute directly.
+PLUGINS_DIR = get_settings().plugins_dir
+
+# The JSON definition a plugin folder may hold, as an alternative to a SERVICE
+# in Python.
+SERVICE_JSON = "service.json"
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _PLACEHOLDER = re.compile(r"\{(\w+)}")
@@ -37,12 +47,28 @@ _FETCH_HEADERS = {
 _modules: dict[str, tuple[tuple[int, int], ModuleType]] = {}
 
 
+def _plugin_dir(service_id: str) -> Path:
+    return PLUGINS_DIR / service_id
+
+
 def _service_path(service_id: str) -> Path:
-    return SERVICES_DIR / f"{service_id}.json"
+    return _plugin_dir(service_id) / SERVICE_JSON
 
 
-def _plugin_path(service_id: str) -> Path:
-    return SERVICES_DIR / f"{service_id}.py"
+def _plugin_files(service_id: str) -> list[Path]:
+    """The candidate entry scripts in a plugin folder, in a stable order.
+
+    Any *.py directly in the folder counts; a leading underscore or dot marks a
+    helper that watchdeck should ignore.
+    """
+    folder = _plugin_dir(service_id)
+    if not folder.is_dir():
+        return []
+    return sorted(
+        path
+        for path in folder.glob("*.py")
+        if path.is_file() and not path.name.startswith(("_", "."))
+    )
 
 
 def validate(service: CustomService) -> CustomService:
@@ -103,7 +129,7 @@ def _import(path: Path) -> ModuleType:
     cached = _modules.get(str(path))
     if cached and cached[0] == signature:
         return cached[1]
-    name = "watchdeck_custom_" + re.sub(r"\W", "_", path.stem)
+    name = "watchdeck_plugin_" + re.sub(r"\W", "_", f"{path.parent.name}_{path.stem}")
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -112,15 +138,30 @@ def _import(path: Path) -> ModuleType:
 
 
 def _plugin(service_id: str) -> ModuleType | None:
-    """The <id>.py module, or None if absent or broken. Never raises."""
-    path = _plugin_path(service_id)
-    if not path.is_file():
-        return None
-    try:
-        return _import(path)
-    except Exception:
-        logger.exception("Custom service code %s failed to load", path.name)
-        return None
+    """The plugin's entry module, or None if absent or broken. Never raises.
+
+    A folder may hold several .py files: helpers plus one entry script. The
+    entry is the one defining SERVICE, else the one defining a get_url hook.
+    A lone script is accepted even if it defines neither.
+    """
+    candidates: list[tuple[Path, ModuleType]] = []
+    for path in _plugin_files(service_id):
+        try:
+            candidates.append((path, _import(path)))
+        except Exception:
+            logger.exception("Custom service code %s failed to load", path)
+    for attr in ("SERVICE", "get_url"):
+        matching = [(path, mod) for path, mod in candidates if getattr(mod, attr, None) is not None]
+        if matching:
+            if len(matching) > 1:
+                logger.warning(
+                    "Plugin %r has several files defining %s; using %s",
+                    service_id,
+                    attr,
+                    matching[0][0].name,
+                )
+            return matching[0][1]
+    return candidates[0][1] if len(candidates) == 1 else None
 
 
 def _has_code_definition(service_id: str) -> bool:
@@ -128,15 +169,18 @@ def _has_code_definition(service_id: str) -> bool:
     return module is not None and getattr(module, "SERVICE", None) is not None
 
 
-def _code_service(path: Path) -> CustomService | None:
-    module = _plugin(path.stem)
+def _code_service(service_id: str) -> CustomService | None:
+    module = _plugin(service_id)
     raw = getattr(module, "SERVICE", None) if module else None
     if raw is None:
         return None
     try:
-        data = {"id": path.stem, **dict(raw)}
-        if data["id"] != path.stem:
-            raise ValueError(f"SERVICE id {data['id']!r} must match the filename")
+        data = {"id": service_id, **dict(raw)}
+        if data["id"] != service_id:
+            raise ValueError(
+                f"SERVICE id {data['id']!r} must match the plugin folder name "
+                f"{service_id!r}"
+            )
         members = getattr(module, "MEMBERS", None) if module else None
         if members:
             data["members"] = members
@@ -145,7 +189,7 @@ def _code_service(path: Path) -> CustomService | None:
         )
         return validate(service)
     except ValueError as exc:
-        logger.warning("Skipping code-defined custom service %s: %s", path.name, exc)
+        logger.warning("Skipping code-defined custom service %s: %s", service_id, exc)
         return None
 
 
@@ -167,7 +211,7 @@ def _fetch_mode(service_id: str) -> str | None:
         return None
     if mode not in _FETCH_MODES:
         logger.warning(
-            "%s.py: FETCH must be 'json' or 'text', not %r; not fetching",
+            "Plugin %r: FETCH must be 'json' or 'text', not %r; not fetching",
             service_id,
             mode,
         )
@@ -188,7 +232,7 @@ def _plugin_embed(service_id: str) -> bool | None:
     value = module.EMBED
     if not isinstance(value, bool):
         logger.warning(
-            "%s.py: EMBED must be True or False, not %r; ignoring it",
+            "Plugin %r: EMBED must be True or False, not %r; ignoring it",
             service_id,
             value,
         )
@@ -298,61 +342,70 @@ def _resolve_url(
 
 
 def exists(service_id: str) -> bool:
-    return _service_path(service_id).exists() or _plugin_path(service_id).exists()
+    return _service_path(service_id).is_file() or _has_code_definition(service_id)
 
 
 def defined(service_id: str) -> bool:
-    """True if the id has a JSON definition or a SERVICE in Python."""
-    return _service_path(service_id).exists() or _has_code_definition(service_id)
+    """True if the id has a service.json or a SERVICE in Python."""
+    return _service_path(service_id).is_file() or _has_code_definition(service_id)
+
+
+def _json_service(service_id: str) -> CustomService | None:
+    """Load <id>/service.json, or None if it is missing or unusable."""
+    path = _service_path(service_id)
+    try:
+        raw = json.loads(path.read_text("utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError("definition must be a JSON object")
+        if raw.get("id") not in (None, service_id):
+            logger.warning(
+                "service.json in %r declares id %r; using the folder name",
+                service_id,
+                raw["id"],
+            )
+        raw["id"] = service_id
+        service = CustomService.model_validate(raw).model_copy(
+            update={"source": "json", "members": []}
+        )
+        validate(service)
+        return service
+    except (OSError, ValueError) as exc:
+        logger.warning("Skipping custom service %r: %s", service_id, exc)
+        return None
 
 
 def load() -> list[CustomService]:
-    """Every custom service: <id>.json files, then <id>.py files defining SERVICE.
+    """Every plugin folder: its service.json, else its SERVICE in Python.
 
-    Bad files are skipped with a warning and never raise.
+    Bad plugins are skipped with a warning and never raise. A service.json wins
+    over a SERVICE in the same folder, matching the read-only rule in write().
     """
-    if not SERVICES_DIR.is_dir():
+    if not PLUGINS_DIR.is_dir():
         return []
     services: list[CustomService] = []
-    seen: set[str] = set()
 
-    for path in sorted(SERVICES_DIR.glob("*.json")):
-        try:
-            raw = json.loads(path.read_text("utf-8"))
-            service = CustomService.model_validate(raw).model_copy(
-                update={"source": "json", "members": []}
-            )
-            validate(service)
-        except (OSError, ValueError) as exc:
-            logger.warning("Skipping custom service %s: %s", path.name, exc)
+    for folder in sorted(PLUGINS_DIR.iterdir()):
+        if not folder.is_dir() or folder.name.startswith((".", "_")):
             continue
-        if service.id in seen:
-            logger.warning("Skipping duplicate custom service id %r in %s", service.id, path.name)
-            continue
-        seen.add(service.id)
-        services.append(service)
-
-    for path in sorted(SERVICES_DIR.glob("*.py")):
-        if path.name.startswith(("_", ".")):
-            continue
-        service = _code_service(path)
+        service_id = folder.name
+        service: CustomService | None = None
+        if _service_path(service_id).is_file():
+            service = _json_service(service_id)
+            if service is not None and _has_code_definition(service_id):
+                logger.warning(
+                    "Ignoring SERVICE in folder %r: a service.json already exists",
+                    service_id,
+                )
         if service is None:
-            continue
-        if service.id in seen:
-            logger.warning(
-                "Ignoring SERVICE in %s: a JSON service with id %r already exists",
-                path.name,
-                service.id,
-            )
-            continue
-        seen.add(service.id)
-        services.append(service)
+            service = _code_service(service_id)
+        if service is not None:
+            services.append(service)
 
     return services
 
 
 def _write(service: CustomService) -> CustomService:
-    SERVICES_DIR.mkdir(parents=True, exist_ok=True)
+    _plugin_dir(service.id).mkdir(parents=True, exist_ok=True)
     _service_path(service.id).write_text(
         json.dumps(service.model_dump(exclude={"source", "members"}), indent=2) + "\n",
         "utf-8",
@@ -361,11 +414,12 @@ def _write(service: CustomService) -> CustomService:
 
 
 def write(service: CustomService) -> CustomService:
-    """Persist a JSON service, creating the services directory if needed."""
+    """Persist a JSON service, creating its plugin folder if needed."""
     validate(service)
     if _has_code_definition(service.id):
         raise ValueError(
-            f"{service.id!r} is defined in {service.id}.py; edit that file instead"
+            f"{service.id!r} is defined by a Python plugin; edit the script in "
+            f"{service.id}/ instead"
         )
     return _write(service)
 
@@ -379,21 +433,34 @@ def update(service_id: str, service: CustomService) -> CustomService | None:
         raise ValueError("id cannot be changed; delete the service and add it again")
     if _has_code_definition(service_id):
         raise ValueError(
-            f"{service_id!r} is defined in {service_id}.py; edit that file instead"
+            f"{service_id!r} is defined by a Python plugin; edit the script in "
+            f"{service_id}/ instead"
         )
     return _write(service)
 
 
+def _prune_folder(service_id: str) -> None:
+    """Remove a plugin folder once its service.json is gone, if it is empty."""
+    folder = _plugin_dir(service_id)
+    try:
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+    except OSError:
+        pass
+
+
 def delete(service_id: str) -> bool:
-    """Delete a JSON service. Code-defined services must be removed by hand."""
+    """Delete a JSON service. Code-defined plugins must be removed by hand."""
     if _has_code_definition(service_id):
         raise ValueError(
-            f"{service_id!r} is defined in {service_id}.py; delete that file instead"
+            f"{service_id!r} is defined by a Python plugin; delete the folder "
+            f"{service_id}/ instead"
         )
     path = _service_path(service_id)
-    if not path.exists():
+    if not path.is_file():
         return False
     path.unlink()
+    _prune_folder(service_id)
     return True
 
 

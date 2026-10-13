@@ -1,6 +1,9 @@
-# Copy to <id>.py (the filename must match the service id) to customise a service.
+# A plugin is a folder named after the service id, holding this script, e.g.
+# example-tv/service.py (the script's own name is yours to choose). Copy this
+# file there to customise a service. To add a hook to a service defined in
+# service.json, put both files in the same folder.
 #
-# A .py file can provide any of:
+# A plugin script can provide any of:
 #   SERVICE    a dict with the JSON fields. Defines the service in code (read-only in the UI).
 #   FETCH      "json" or "text". watchdeck requests the service's search URL and
 #              passes the body to get_url() as `response`. Omit to skip the request.
