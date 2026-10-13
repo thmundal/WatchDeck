@@ -24,3 +24,4 @@ backend/custom_services/*.py
 .DS_Store
 .vscode/
 .idea/
+*.code-workspace
