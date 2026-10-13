@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte'
   import RegionPicker from './lib/components/RegionPicker.svelte'
+  import EmbedPlayer from './lib/components/EmbedPlayer.svelte'
   import Home from './routes/Home.svelte'
   import Search from './routes/Search.svelte'
   import Settings from './routes/Settings.svelte'
@@ -58,6 +59,8 @@
     {/if}
   </main>
 </div>
+
+<EmbedPlayer />
 
 <style>
   .app {

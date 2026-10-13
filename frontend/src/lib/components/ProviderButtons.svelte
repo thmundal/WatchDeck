@@ -1,4 +1,6 @@
 <script>
+  import { openEmbed } from '../../stores/embed.js'
+
   const MONETIZATION_LABELS = {
     FLATRATE: 'Stream',
     FREE: 'Free',
@@ -48,11 +50,24 @@
       <span class="label">{label(monetization)}</span>
       <div class="buttons">
         {#each list as offer, i (offer.provider + i)}
-          <a class="offer" href={offer.url}>
-            <span class="provider">{offer.provider_name}</span>
-            {#if price(offer)}<span class="price">{price(offer)}</span>{/if}
-            {#if offer.quality}<span class="quality">{offer.quality.replace('_', '')}</span>{/if}
-          </a>
+          {#if offer.embed}
+            <button
+              class="offer embed"
+              onclick={() => openEmbed(offer)}
+              title={`Play ${offer.provider_name} here`}
+            >
+              <span class="mark" aria-hidden="true">▶</span>
+              <span class="provider">{offer.provider_name}</span>
+              {#if price(offer)}<span class="price">{price(offer)}</span>{/if}
+              {#if offer.quality}<span class="quality">{offer.quality.replace('_', '')}</span>{/if}
+            </button>
+          {:else}
+            <a class="offer" href={offer.url}>
+              <span class="provider">{offer.provider_name}</span>
+              {#if price(offer)}<span class="price">{price(offer)}</span>{/if}
+              {#if offer.quality}<span class="quality">{offer.quality.replace('_', '')}</span>{/if}
+            </a>
+          {/if}
         {/each}
       </div>
     </div>
@@ -92,6 +107,17 @@
   }
   .offer:hover {
     border-color: #3b82f6;
+  }
+  .offer.embed {
+    cursor: pointer;
+    font: inherit;
+  }
+  .offer.embed .mark {
+    font-size: 0.7rem;
+    color: #93c5fd;
+  }
+  .offer.embed:hover {
+    border-color: #60a5fa;
   }
   .group.custom .label {
     color: #c4b5fd;

@@ -1,0 +1,90 @@
+# Copy to <id>.py (the filename is the collection's id) to define a COLLECTION:
+# one plugin that searches once and fans out to several services that share the
+# same search API but build their links differently.
+#
+# A collection file provides:
+#   SERVICE    shared fields (search_url, query, monetization, ...) — the search
+#              that all members use. The filename is the id; omit "id" here.
+#   MEMBERS    a list of providers. Each needs an "id" and a "name"; any extra
+#              keys are yours and are handed to get_url as the `member` dict.
+#   FETCH      "json" or "text" — watchdeck requests the search URL once and
+#              passes the body to get_url for every member.
+#   get_url    called once per member. Return that member's URL, or None to keep
+#              the shared search link. It gets `member` as a keyword argument.
+#   EMBED      True to open each member's offer in an embedded player on the
+#              title page instead of navigating to the service. A member can
+#              override with its own "embed" key.
+
+SERVICE = {
+    "name": "Flickzone",
+    "search_url": "https://flickzone.org/api/search?q={query}",
+    "query": "{title}",
+    "monetization": "Library",  # shared group heading for every member
+}
+
+FETCH = "json"
+FETCH_TTL = 3600
+EMBED = True
+
+# Add a provider here. "id" is what Settings → Preferred order refers to, so it
+# must be unique and stable. The URL templates are this plugin's own idea; use
+# any placeholder names you like, they are just .format() fields.
+MEMBERS = [
+    {
+        "id": "vidrock",
+        "name": "VidRock",
+        "movie_url": "https://vidrock.net/{kind}/{id}",
+        "show_url": "https://vidrock.net/{kind}/{id}/{season}/{episode}",
+    },
+    {
+        "id": "vidsrc-mov",
+        "name": "VidSrc.mov",
+        "movie_url": "https://vidsrc.mov/embed/{kind}/{id}",
+        "show_url": "https://vidsrc.mov/embed/{kind}/{id}/{season}/{episode}",
+    },
+    # A member can opt out of embedding with "embed": False (it links out
+    # instead), even when the collection sets EMBED = True above.
+]
+
+
+def get_url(title, region, default_url, service, response, member,
+            season=None, episode=None, episode_title=None):
+    """Build one member's URL from the shared search response.
+
+    title          app.models.Title: .title, .year, .id, .media_type
+    region         2-letter region code, e.g. "NO"
+    default_url    the search URL that was requested (the shared fallback)
+    service        app.models.CustomService for the collection
+    response       parsed JSON from default_url, or None if the request failed
+    member         this member's dict from MEMBERS, plus its id and name
+    season         season number for an episode, else None
+    episode        episode number for an episode, else None
+    episode_title  episode title for an episode, else None
+    """
+    if response is None:
+        return None  # search unreachable: every member keeps the search link
+
+    hit = _find_hit(response, title)
+    if hit is None:
+        return None  # no exact match: keep the search link
+
+    kind = "tv" if hit.get("media_type") == "tv" else "movie"
+    values = {"kind": kind, "id": hit["id"], "season": season, "episode": episode}
+    if episode is not None:
+        template = member.get("show_url")
+    else:
+        template = member.get("movie_url")
+    return template.format(**values) if template else None
+
+
+def _find_hit(response, title):
+    """The search hit matching this title (case-insensitive, year when known)."""
+    wanted = (title.title or "").lower()
+    for hit in response.get("results", []):
+        if hit.get("title", "").lower() != wanted:
+            continue
+        year = hit.get("release_date") or hit.get("year")
+        if title.year and year and int(str(year)[:4]) != title.year:
+            continue
+        return hit
+    return None

@@ -147,6 +147,24 @@ To extend, see `backend/app/custom_services.py`:
 Hooks also run per episode for shows, with `season`, `episode` and `episode_title` as keyword arguments. A hook that resolves a URL beats an unprioritised default; priority still comes first. A failing hook falls back to the template instead of breaking the page. See
 `backend/custom_services/example-hook.py.example` for a worked example.
 
+**Collections.** A plugin can define several providers that share one search API,
+instead of copying the file per service. Define `MEMBERS` (a list of
+`{"id", "name", ...}` dicts) in the `.py`; watchdeck fetches once and calls
+`get_url` once per member, passing that member's dict as the `member` keyword.
+Each member becomes its own `Offer` and its own entry in Settings → Preferred
+order (by member `id`), while all members inherit the service's `monetization`
+so they share one group heading. The collection itself is not a provider. Member
+ids are validated as unique slugs that don't shadow a built-in provider.
+Collections are Python-only, so they are read-only in the UI. See
+`backend/custom_services/example-collection.py.example`.
+
+**Embedded players.** Set `EMBED = True` in a plugin (or `"embed": True` in
+`SERVICE`, or a member's own `"embed"` key) when the service's offers are embed
+URLs. Such offers open in a player overlay on the title page instead of
+navigating away — see `Offer.embed` in `models.py`, the `openEmbed` store and
+`EmbedPlayer.svelte` on the frontend. The overlay has an open-in-new-tab
+fallback for services that refuse to be framed.
+
 Note that custom services are deliberately **not** added to `provider_map()` /
 `providers()`, so they don't appear in the FilterBar service filter — JustWatch
 can't filter by a provider it knows nothing about.

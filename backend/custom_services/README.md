@@ -73,6 +73,7 @@ A `.py` file can provide any of these:
 | `get_url(title, region, default_url, service, response)` | Returns the URL to open. `None` keeps the template. |
 | `FETCH = "json"` or `"text"` | Makes watchdeck request the search URL and pass the body to `get_url` as `response`. Omit it and no request is made. |
 | `FETCH_TTL = 3600` | Seconds to cache the search response. Defaults to `CACHE_TTL_SECONDS`. |
+| `EMBED = True` | Play this service's offers in an embedded player on the title page instead of opening the service. A collection member can override it with its own `"embed"` key. |
 | `get_url(..., query=..., search_url=...)` | Keyword context: `query` is the searched text before encoding (`"The Matrix 1999"`), `search_url` is the template. Declare them as parameters, or take `**ctx`. |
 | `SERVICE = {...}` | Defines the whole service in code, with the same fields as the JSON. Read-only in the UI. |
 
@@ -119,6 +120,103 @@ watchdeck logs it and uses the template link, so the title page still loads.
 
 A slow search response slows the title page. The request timeout is
 `HTTP_TIMEOUT_SECONDS` (15s by default).
+
+## Collections (many services from one plugin)
+
+When several services share the **same search API** and differ only in how they
+build their links, don't copy the plugin N times. Write one `.py` that defines
+`MEMBERS`: watchdeck searches once, then calls `get_url` once per member with a
+`member` keyword argument.
+
+```python
+SERVICE = {
+    "name": "Flickzone",
+    "search_url": "https://flickzone.org/api/search?q={query}",
+    "query": "{title}",
+    "monetization": "Library",          # shared heading for every member
+}
+FETCH = "json"
+
+MEMBERS = [
+    {"id": "vidrock", "name": "VidRock",
+     "movie_url": "https://vidrock.net/{kind}/{id}",
+     "show_url":  "https://vidrock.net/{kind}/{id}/{season}/{episode}"},
+    {"id": "vidsrc-mov", "name": "VidSrc.mov",
+     "movie_url": "https://vidsrc.mov/embed/{kind}/{id}",
+     "show_url":  "https://vidsrc.mov/embed/{kind}/{id}/{season}/{episode}"},
+]
+
+def get_url(title, region, default_url, service, response, member,
+            season=None, episode=None, episode_title=None):
+    if response is None:
+        return None
+    for hit in response["results"]:
+        if hit["title"].lower() != title.title.lower():
+            continue
+        kind = "tv" if hit.get("media_type") == "tv" else "movie"
+        template = member["show_url"] if episode is not None else member["movie_url"]
+        return template.format(kind=kind, id=hit["id"], season=season, episode=episode)
+    return None
+```
+
+Copy `example-collection.py.example` to start.
+
+- Each member becomes **its own provider and its own offer**, so it appears on
+  its own in the buttons and can be ranked separately in Settings → Preferred
+  order (by member `id`). The collection itself is not a provider.
+- `SERVICE` holds the shared search (`search_url`, `query`) and the shared
+  `monetization`, so every member shows under the **same group heading**.
+- `get_url` receives `member`: a plain dict of that member's entry, exactly as
+  you wrote it in `MEMBERS`, plus nothing else. Put any per-service data you
+  need in the member dict (URL templates above) and read it as `member["..."]`.
+- A member's key order does not matter. If `get_url` returns `None` (or the
+  search failed), that member falls back to the shared search link on its own —
+  other members are unaffected.
+- The whole collection is Python-defined, so it is read-only in the UI: edit the
+  `.py` file. Members must be lowercase slugs and unique (no clash with built-in
+  providers or with each other).
+
+If you already added the same services as separate `.json`/`.py` entries, delete
+those files when you move to a collection, or the provider ids will appear twice
+in Settings.
+
+Everything from the hook section above still applies inside `get_url`:
+`FETCH`/`FETCH_TTL`, the positional arguments, and the `query`, `search_url`,
+`season`, `episode`, `episode_title` keyword context.
+
+## Embedded players
+
+Some custom services hand you an **embed** URL — a page built to sit inside an
+iframe. Add `EMBED = True` to the plugin and watchdeck opens those offers in a
+player overlay on the title page instead of navigating to the service:
+
+```python
+SERVICE = {..., "embed": True}   # same thing, set in SERVICE instead
+```
+
+```python
+EMBED = True                     # set in the .py, applies to the whole service
+```
+
+- Precedence: a collection member's own `"embed"` key wins, then the plugin's
+  `EMBED`, then the service's `embed` field. So you can turn embedding off for
+  one member:
+
+  ```python
+  EMBED = True
+  MEMBERS = [
+      {"id": "vidsrc-mov", "name": "VidSrc.mov"},                 # embedded
+      {"id": "other", "name": "Other", "embed": False},           # opens the site
+  ]
+  ```
+
+- It follows the offer everywhere: the main **Play** button, the button list,
+  and each episode (episode offers embed too).
+- The overlay keeps the player inside watchdeck (and inside the PWA's scope), has
+  an **open in new tab** fallback, and closes on Esc or a backdrop click.
+- The iframe is not sandboxed, so the player can run scripts and open its own
+  pop-ups. The embedded site must allow framing; if a service refuses
+  (`X-Frame-Options: DENY`), the player stays blank — use the new-tab fallback.
 
 ## Caveats
 

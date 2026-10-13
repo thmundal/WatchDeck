@@ -14,7 +14,7 @@ import httpx2
 
 from app.cache import cache_get, cache_key, cache_set
 from app.config import BACKEND_DIR, get_settings
-from app.models import CustomService, Offer, Provider, Title
+from app.models import CustomService, Member, Offer, Provider, Title
 from app.providers.registry import get_provider
 
 logger = logging.getLogger(__name__)
@@ -75,6 +75,22 @@ def validate(service: CustomService) -> CustomService:
         raise ValueError(
             f"id {service.id!r} is a built-in provider; pick another id"
         )
+    seen_members: set[str] = set()
+    for member in service.members:
+        if not _SLUG.match(member.id):
+            raise ValueError(
+                f"members: id {member.id!r} must be lowercase letters, numbers "
+                "and dashes (e.g. 'example-tv')"
+            )
+        if not member.name.strip():
+            raise ValueError(f"members: {member.id!r} needs a name")
+        if member.id in seen_members:
+            raise ValueError(f"members: duplicate id {member.id!r}")
+        seen_members.add(member.id)
+        if get_provider(member.id) is not None:
+            raise ValueError(
+                f"members: id {member.id!r} is a built-in provider; pick another id"
+            )
     return service
 
 
@@ -121,6 +137,9 @@ def _code_service(path: Path) -> CustomService | None:
         data = {"id": path.stem, **dict(raw)}
         if data["id"] != path.stem:
             raise ValueError(f"SERVICE id {data['id']!r} must match the filename")
+        members = getattr(module, "MEMBERS", None) if module else None
+        if members:
+            data["members"] = members
         service = CustomService.model_validate(data).model_copy(
             update={"source": "python"}
         )
@@ -159,6 +178,37 @@ def _fetch_mode(service_id: str) -> str | None:
 def _fetch_ttl(service_id: str) -> int | None:
     ttl = getattr(_plugin(service_id), "FETCH_TTL", None)
     return ttl if isinstance(ttl, int) and ttl > 0 else None
+
+
+def _plugin_embed(service_id: str) -> bool | None:
+    """The plugin's module-level EMBED flag, or None if it doesn't set one."""
+    module = _plugin(service_id)
+    if module is None or not hasattr(module, "EMBED"):
+        return None
+    value = module.EMBED
+    if not isinstance(value, bool):
+        logger.warning(
+            "%s.py: EMBED must be True or False, not %r; ignoring it",
+            service_id,
+            value,
+        )
+        return None
+    return value
+
+
+def _member_embed(member: Member) -> bool | None:
+    """A member's own 'embed' key, or None if it doesn't set one."""
+    value = (member.model_extra or {}).get("embed")
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        logger.warning(
+            "Collection member %r: 'embed' must be True or False, not %r; ignoring it",
+            member.id,
+            value,
+        )
+        return None
+    return value
 
 
 def _fetch_payload(service_id: str, url: str, mode: str, ttl: int | None) -> Any:
@@ -270,7 +320,7 @@ def load() -> list[CustomService]:
         try:
             raw = json.loads(path.read_text("utf-8"))
             service = CustomService.model_validate(raw).model_copy(
-                update={"source": "json"}
+                update={"source": "json", "members": []}
             )
             validate(service)
         except (OSError, ValueError) as exc:
@@ -304,7 +354,8 @@ def load() -> list[CustomService]:
 def _write(service: CustomService) -> CustomService:
     SERVICES_DIR.mkdir(parents=True, exist_ok=True)
     _service_path(service.id).write_text(
-        json.dumps(service.model_dump(exclude={"source"}), indent=2) + "\n", "utf-8"
+        json.dumps(service.model_dump(exclude={"source", "members"}), indent=2) + "\n",
+        "utf-8",
     )
     return service
 
@@ -365,11 +416,28 @@ def _build_query(service: CustomService, title: Title) -> str:
     return quote_plus(_search_text(service, title))
 
 
+def _should_embed(service: CustomService, member: Member | None) -> bool:
+    """Whether this offer plays embedded.
+
+    Precedence: a member's own 'embed' key, then the plugin's EMBED flag, then
+    the service's embed field (set in SERVICE or in JSON).
+    """
+    if member is not None:
+        override = _member_embed(member)
+        if override is not None:
+            return override
+    plugin = _plugin_embed(service.id)
+    if plugin is not None:
+        return plugin
+    return service.embed
+
+
 def _offer_for(
     service: CustomService,
     title: Title,
     region: str = "",
     episode: dict[str, Any] | None = None,
+    member: Member | None = None,
 ) -> Offer:
     query = _search_text(service, title)
     default_url = service.search_url.replace("{query}", quote_plus(query))
@@ -378,27 +446,44 @@ def _offer_for(
     if fetch_mode:
         response = _fetch_payload(service.id, default_url, fetch_mode, _fetch_ttl(service.id))
     episode = episode or {}
-    # Always passed, so a hook can declare season/episode without a default.
-    # For a movie or a show-level lookup they are None.
+    # Always passed, so a hook can declare season/episode/member without a
+    # default. For a single service (or a movie) they are None.
     context = {
         "query": query,
         "search_url": service.search_url,
         "season": episode.get("season"),
         "episode": episode.get("episode"),
         "episode_title": episode.get("episode_title"),
+        "member": member.model_dump() if member is not None else None,
     }
     url = _resolve_url(
         service, title, region, default_url, fetch_mode, response, context=context
     )
     return Offer(
-        provider=service.id,
-        provider_name=service.name,
+        provider=member.id if member is not None else service.id,
+        provider_name=member.name if member is not None else service.name,
         monetization=service.monetization,
         url=url,
         play_url=url,
         quality=service.quality or None,
         resolved=url != default_url,
+        embed=_should_embed(service, member),
     )
+
+
+def _service_offers(
+    service: CustomService,
+    title: Title,
+    region: str,
+    episode: dict[str, Any] | None,
+) -> list[Offer]:
+    """Offers for one service: one per member for a collection, else just one."""
+    if service.members:
+        return [
+            _offer_for(service, title, region, episode, member)
+            for member in service.members
+        ]
+    return [_offer_for(service, title, region, episode)]
 
 
 def offers(
@@ -408,20 +493,40 @@ def offers(
 
     episode, if given, is {"season": int, "episode": int, "episode_title": str};
     it is passed to get_url as keyword arguments for hooks that ask for them.
+    A collection service contributes one offer per member.
     """
     if not title.title:
         return []
-    return [
-        _offer_for(service, title, region, episode)
-        for service in load()
-        if _matches_region(service, region)
-    ]
+    result: list[Offer] = []
+    for service in load():
+        if _matches_region(service, region):
+            result.extend(_service_offers(service, title, region, episode))
+    return result
 
 
 def providers(region: str) -> list[Provider]:
-    """Custom services as pseudo-providers, so they can be prioritised."""
-    return [
-        Provider(id=service.id, name=service.name, available=True)
-        for service in load()
-        if _matches_region(service, region)
-    ]
+    """Custom services as pseudo-providers, so they can be prioritised.
+
+    A collection contributes its members, not itself: the members are the things
+    you actually watch on. Ids are de-duplicated (first wins) so a leftover
+    standalone file can't put the same provider in the list twice.
+    """
+    result: list[Provider] = []
+    seen: set[str] = set()
+
+    def add(provider_id: str, name: str) -> None:
+        if provider_id in seen:
+            logger.warning("Duplicate custom provider id %r; keeping the first", provider_id)
+            return
+        seen.add(provider_id)
+        result.append(Provider(id=provider_id, name=name, available=True))
+
+    for service in load():
+        if not _matches_region(service, region):
+            continue
+        if service.members:
+            for member in service.members:
+                add(member.id, member.name)
+        else:
+            add(service.id, service.name)
+    return result

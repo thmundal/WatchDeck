@@ -81,8 +81,10 @@ See `.env.example`. Key options: `TMDB_API_KEY`, `DEFAULT_REGION`, `HOST`,
 
 **Custom services** live in `backend/custom_services/` — one JSON file per
 service, for providers JustWatch doesn't index. Add them by hand there, or in
-Settings → Custom services. See `backend/custom_services/README.md` for the
-format.
+Settings → Custom services. A Python plugin can also run a `get_url` hook, define
+a **collection** (`MEMBERS`) that fans one search out to several similar services,
+or set `EMBED = True` to play a service's offers in a built-in player overlay. See
+`backend/custom_services/README.md` for the format.
 
 ## API
 

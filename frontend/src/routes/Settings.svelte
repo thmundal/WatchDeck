@@ -231,7 +231,9 @@
     Services JustWatch doesn't know about. watchdeck can't confirm they carry a
     title, so it offers a <strong>search link</strong> instead. Each service is one
     JSON file in <code>backend/custom_services/</code> — you can also add them there
-    directly.
+    directly. A Python plugin can define a <strong>collection</strong>: one search that
+    fans out to several providers. Those show their members here and are edited in
+    their <code>.py</code> file.
   </p>
 
   {#if servicesLoading}
@@ -250,7 +252,20 @@
                 {#if service.source === 'python'}<span class="tag code">code</span>{/if}
               </span>
               <span class="url">{service.search_url}</span>
-              {#if service.source === 'python'}
+              {#if service.members?.length}
+                <ul class="members">
+                  {#each service.members as member (member.id)}
+                    <li>
+                      <span class="name">{member.name}</span>
+                      <code>{member.id}</code>
+                    </li>
+                  {/each}
+                </ul>
+                <span class="hint small">
+                  A collection: one search, {service.members.length} providers. Each member
+                  ranks on its own in Preferred order.
+                </span>
+              {:else if service.source === 'python'}
                 <span class="hint small">Defined in <code>{service.id}.py</code>. Edit that file to change it.</span>
               {/if}
             </div>
@@ -477,6 +492,28 @@
     font-size: 0.8rem;
     color: #9aa4b2;
     word-break: break-all;
+  }
+  .members {
+    list-style: none;
+    margin: 0.35rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .members li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    padding-left: 0.6rem;
+    border-left: 2px solid #2c3547;
+  }
+  .members .name {
+    color: #c4b5fd;
+  }
+  .members code {
+    color: #6b7280;
   }
   .form {
     margin-top: 1rem;

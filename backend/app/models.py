@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MediaType(str, Enum):
@@ -44,6 +44,13 @@ class Offer(BaseModel):
         default=False,
         description="True when a custom service's get_url() chose this URL",
     )
+    embed: bool = Field(
+        default=False,
+        description=(
+            "True when this offer should play in an embedded player on the title "
+            "page instead of navigating to the service"
+        ),
+    )
 
 
 class Trailer(BaseModel):
@@ -58,6 +65,22 @@ class AppSettings(BaseModel):
         default_factory=list,
         description="Ordered provider technical names to prefer when watching",
     )
+
+
+class Member(BaseModel):
+    """One provider inside a collection plugin.
+
+    A collection is a single `.py` plugin that searches once and fans out to
+    several similarly-shaped services. Each member becomes its own provider and
+    its own offer, so it can be ranked in Settings → Preferred order. Any extra
+    key you put on a member (URL templates, etc.) is kept and handed to the
+    plugin's `get_url` as the `member` dict.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(description="Provider id; this is what provider_priority refers to")
+    name: str = Field(description="Display name on the button")
 
 
 class CustomService(BaseModel):
@@ -90,6 +113,21 @@ class CustomService(BaseModel):
     )
     quality: str | None = None
     homepage: str | None = None
+    embed: bool = Field(
+        default=False,
+        description=(
+            "Play this service's offers in an embedded player on the title page. "
+            "A plugin can set EMBED in code instead; a collection member can "
+            "override per member with an 'embed' key"
+        ),
+    )
+    members: list[Member] = Field(
+        default_factory=list,
+        description=(
+            "Collection members, from a plugin's MEMBERS list. When set, each "
+            "member becomes its own provider and offer. Python-only."
+        ),
+    )
     source: Literal["json", "python"] = Field(
         default="json",
         description="'python' when the service is defined by SERVICE in <id>.py; read-only in the UI",

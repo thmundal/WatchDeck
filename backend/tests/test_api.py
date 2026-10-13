@@ -64,7 +64,7 @@ def client(monkeypatch):
             watch_url="https://www.youtube.com/watch?v=abc12345678",
         ),
     )
-    monkeypatch.setattr(service, "watch_offer", lambda tid, region: SAMPLE_OFFER)
+    monkeypatch.setattr(service, "watch_offer", lambda tid, region, prefer=None: SAMPLE_OFFER)
     monkeypatch.setattr(
         service,
         "browse",
@@ -215,7 +215,7 @@ def test_seasons_and_episodes(client, monkeypatch):
     monkeypatch.setattr(
         service,
         "episodes",
-        lambda tid, sid, region: [
+        lambda tid, sid, region, prefer=None: [
             Episode(
                 id="tse1",
                 title="Pilot",
@@ -243,9 +243,31 @@ def test_seasons_and_episodes(client, monkeypatch):
 
 def test_seasons_empty_for_movies(client, monkeypatch):
     monkeypatch.setattr(service, "seasons", lambda tid, region: [])
-    monkeypatch.setattr(service, "episodes", lambda tid, sid, region: [])
+    monkeypatch.setattr(service, "episodes", lambda tid, sid, region, prefer=None: [])
     assert client.get("/api/titles/tm10/seasons").json() == []
     assert client.get("/api/titles/tm10/seasons/tss1/episodes").json() == []
+
+
+def test_watch_and_episodes_forward_the_provider(client, monkeypatch):
+    seen = {}
+
+    def fake_watch(tid, region, prefer=None):
+        seen["watch"] = prefer
+        return SAMPLE_OFFER
+
+    def fake_episodes(tid, sid, region, prefer=None):
+        seen["episodes"] = prefer
+        return []
+
+    monkeypatch.setattr(service, "watch_offer", fake_watch)
+    monkeypatch.setattr(service, "episodes", fake_episodes)
+
+    client.get("/api/titles/tm10/watch", params={"region": "NO", "provider": "vidrock"})
+    client.get(
+        "/api/titles/tm10/seasons/tss1/episodes",
+        params={"region": "NO", "provider": "vidrock"},
+    )
+    assert seen == {"watch": "vidrock", "episodes": "vidrock"}
 
 
 def test_episodes_use_provider_priority(monkeypatch):

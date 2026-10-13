@@ -1,7 +1,8 @@
 <script>
   import { api } from '../../api.js'
+  import { openEmbed } from '../../stores/embed.js'
 
-  let { titleId, region } = $props()
+  let { titleId, region, provider = null } = $props()
 
   let seasons = $state([])
   let seasonId = $state(null)
@@ -10,10 +11,26 @@
   let loadingEpisodes = $state(false)
   let error = $state('')
 
+  // Tracks the provider the shown episodes were fetched with, so a provider
+  // change (but not a title/region reload) triggers a re-fetch.
+  let lastProvider = null
+
   let selectedSeason = $derived(seasons.find((s) => s.id === seasonId) ?? null)
 
   function seasonLabel(s) {
     return s.title || `Season ${s.season_number ?? '?'}`
+  }
+
+  async function fetchEpisodes(sid) {
+    loadingEpisodes = true
+    try {
+      episodes = await api.episodes(titleId, sid, region, provider)
+    } catch (err) {
+      error = 'Could not load episodes.'
+      console.error(err)
+    } finally {
+      loadingEpisodes = false
+    }
   }
 
   async function loadSeasons() {
@@ -22,6 +39,7 @@
     seasons = []
     seasonId = null
     episodes = []
+    lastProvider = provider
     try {
       seasons = await api.seasons(titleId, region)
       if (seasons.length) await selectSeason(seasons[0].id)
@@ -36,22 +54,21 @@
   async function selectSeason(sid) {
     if (sid === seasonId) return
     seasonId = sid
-    loadingEpisodes = true
     episodes = []
-    try {
-      episodes = await api.episodes(titleId, sid, region)
-    } catch (err) {
-      error = 'Could not load episodes.'
-      console.error(err)
-    } finally {
-      loadingEpisodes = false
-    }
+    await fetchEpisodes(sid)
   }
 
   $effect(() => {
     titleId
     region
     loadSeasons()
+  })
+
+  $effect(() => {
+    const p = provider
+    if (p === lastProvider) return
+    lastProvider = p
+    if (seasonId) fetchEpisodes(seasonId)
   })
 </script>
 
@@ -99,15 +116,27 @@
             </div>
             <div class="action">
               {#if ep.offer}
-                <a
-                  class="play"
-                  href={ep.offer.play_url || ep.offer.url}
-                  title={`Watch on ${ep.offer.provider_name}`}
-                >
-                  <span aria-hidden="true">▶</span>
-                  <span class="play-label">Watch</span>
-                  <span class="on">{ep.offer.provider_name}</span>
-                </a>
+                {#if ep.offer.embed}
+                  <button
+                    class="play"
+                    onclick={() => openEmbed(ep.offer)}
+                    title={`Play on ${ep.offer.provider_name}`}
+                  >
+                    <span aria-hidden="true">▶</span>
+                    <span class="play-label">Play</span>
+                    <span class="on">{ep.offer.provider_name}</span>
+                  </button>
+                {:else}
+                  <a
+                    class="play"
+                    href={ep.offer.play_url || ep.offer.url}
+                    title={`Watch on ${ep.offer.provider_name}`}
+                  >
+                    <span aria-hidden="true">▶</span>
+                    <span class="play-label">Watch</span>
+                    <span class="on">{ep.offer.provider_name}</span>
+                  </a>
+                {/if}
               {:else}
                 <span class="unavailable">Not available</span>
               {/if}
@@ -235,6 +264,9 @@
     background: #2563eb;
     color: #fff;
     text-decoration: none;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
     border-radius: 6px;
     padding: 0.45rem 0.85rem;
     font-weight: 600;

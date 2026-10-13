@@ -5,6 +5,8 @@
 #   FETCH      "json" or "text". watchdeck requests the service's search URL and
 #              passes the body to get_url() as `response`. Omit to skip the request.
 #   FETCH_TTL  seconds to cache the search response (default: CACHE_TTL_SECONDS).
+#   EMBED      True to play this service's offers in an embedded player on the
+#              title page instead of navigating to the service.
 #   get_url    returns the final URL for the title. Return None to keep the template.
 #
 # Fetched responses are cached, so the service is not hit on every page view.

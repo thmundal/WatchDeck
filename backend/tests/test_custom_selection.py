@@ -148,3 +148,64 @@ def test_episode_hook_failure_falls_back_to_search_link(services_dir, jw_season,
     assert eps[0].offer.provider == "netflix"       # priority is empty; falls back to JW
     assert eps[1].offer.provider == "vidrock"       # search link, not resolved
     assert eps[1].offer.url == "https://vr.test/search?q=MobLand+2025"
+
+
+# --- explicit provider preference ---------------------------------------
+
+
+def test_prefer_overrides_the_priority_list(priority):
+    priority["order"] = ["netflix"]
+    hbo = NETFLIX.model_copy(update={"provider": "hbo", "provider_name": "HBO"})
+    picked = service._pick_offer([NETFLIX, hbo], prefer="hbo")
+    assert picked.provider == "hbo"
+
+
+def test_prefer_picks_an_unresolved_custom_offer(priority):
+    priority["order"] = ["netflix"]
+    picked = service._pick_offer(
+        [NETFLIX, custom("vidrock", "https://search.test", False)], prefer="vidrock"
+    )
+    assert picked.provider == "vidrock"
+
+
+def test_prefer_falls_back_when_the_provider_has_no_offer(priority):
+    priority["order"] = ["netflix"]
+    picked = service._pick_offer([NETFLIX, custom("vidrock", "https://v.test", True)],
+                                 prefer="skyshowtime")
+    assert picked.provider == "netflix"
+
+
+def test_prefer_can_be_cleared(priority):
+    priority["order"] = ["netflix"]
+    picked = service._pick_offer([NETFLIX, custom("vidrock", "https://v.test", True)],
+                                 prefer=None)
+    assert picked.provider == "netflix"
+
+
+def test_watch_offer_passes_the_preference(monkeypatch):
+    monkeypatch.setattr(service, "offers", lambda tid, region: [NETFLIX,
+        custom("vidrock", "https://v.test", False)])
+    monkeypatch.setattr(prefs, "load", lambda: AppSettings(provider_priority=["netflix"]))
+    assert service.watch_offer("tm1", "NO", prefer="vidrock").provider == "vidrock"
+
+
+def test_episodes_honour_the_preferred_provider(services_dir, jw_season, priority):
+    write_service(services_dir,
+        "def get_url(title, region, default_url, service, episode):\n"
+        "    return 'https://vr.test/ep/{episode}'\n")
+    priority["order"] = ["netflix"]
+    eps = service.episodes("ts424640", "tss1", "NO", prefer="vidrock")
+    assert eps[0].offer.provider == "vidrock"
+    assert eps[1].offer.provider == "vidrock"
+
+
+def test_episodes_prefer_falls_back_per_episode(services_dir, jw_season, priority):
+    write_service(services_dir,
+        "def get_url(title, region, default_url, service, episode):\n"
+        "    return None\n")
+    priority["order"] = ["netflix"]
+    # vidrock has an (unresolved) offer on both episodes, but we ask for hbo,
+    # which has none: each episode falls back to the normal pick (netflix).
+    eps = service.episodes("ts424640", "tss1", "NO", prefer="hbo")
+    assert eps[0].offer.provider == "netflix"
+    assert eps[1].offer.provider == "vidrock"  # only offer on ep 2

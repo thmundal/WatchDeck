@@ -306,11 +306,14 @@ def _episodes_raw(season_id: str, region: str) -> list[dict]:
     return cached
 
 
-def episodes(title_id: str, season_id: str, region: str) -> list[Episode]:
+def episodes(
+    title_id: str, season_id: str, region: str, prefer: str | None = None
+) -> list[Episode]:
     """Episodes of a season, each with the offer to play it.
 
     Not cached as a whole: custom services can change their answer, and their
-    hooks run per episode. The JustWatch data underneath is cached.
+    hooks run per episode. The JustWatch data underneath is cached. ``prefer``
+    forces a provider when it has an offer, for a per-title override.
     """
     raw = _episodes_raw(season_id, region)
     title = title_details(title_id, region)
@@ -329,7 +332,7 @@ def episodes(title_id: str, season_id: str, region: str) -> list[Episode]:
                 },
             )
         fields = {k: v for k, v in item.items() if k != "offers"}
-        result.append(Episode(offer=_pick_offer(jw_offers + custom), **fields))
+        result.append(Episode(offer=_pick_offer(jw_offers + custom, prefer=prefer), **fields))
     return result
 
 
@@ -355,17 +358,22 @@ def _priority_matches(entry: str, provider: str) -> bool:
     return adapter is not None and adapter.matches(provider)
 
 
-def _pick_offer(available: list[Offer]) -> Offer | None:
+def _pick_offer(available: list[Offer], prefer: str | None = None) -> Offer | None:
     """Pick the offer to play, in this order:
 
-    1. the first service in the user's priority list that has an offer
+    1. an explicit ``prefer`` provider, when it has an offer (the user chose it);
+    2. the first service in the user's priority list that has an offer
        (custom services included);
-    2. otherwise a custom service whose get_url() resolved a specific URL,
+    3. otherwise a custom service whose get_url() resolved a specific URL,
        which is more useful than an unprioritised default;
-    3. otherwise the best offer overall.
+    4. otherwise the best offer overall.
     """
     if not available:
         return None
+    if prefer:
+        chosen = [o for o in available if _priority_matches(prefer, o.provider)]
+        if chosen:
+            return _best_offer(chosen)
     for entry in prefs.load().provider_priority:
         candidates = [o for o in available if _priority_matches(entry, o.provider)]
         if candidates:
@@ -376,6 +384,6 @@ def _pick_offer(available: list[Offer]) -> Offer | None:
     return _best_offer(available)
 
 
-def watch_offer(title_id: str, region: str) -> Offer | None:
+def watch_offer(title_id: str, region: str, prefer: str | None = None) -> Offer | None:
     """Pick the best offer for a title, honouring the user's provider priority list."""
-    return _pick_offer(offers(title_id, region))
+    return _pick_offer(offers(title_id, region), prefer=prefer)

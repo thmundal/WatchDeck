@@ -159,6 +159,21 @@ used as the section heading in the UI, so `"monetization": "Library"` renders a
 distinct **Library** group. See `backend/custom_services/README.md` for the file
 format, and `docs/extending.md` §1b for how to extend this.
 
+A **collection** is one plugin that yields many offers: if its module defines
+`MEMBERS`, `custom_services.offers()` emits one `Offer` per member (each with the
+member's `id`/`name`) from a single search and `FETCH`, and `providers()` exposes
+the members, not the collection, to the priority list. The per-member hook gets a
+`member` dict. Members share the service's `monetization`, so they group together
+while ranking individually.
+
+An offer can also be **embedded**: a plugin's `EMBED` flag (or a member's
+`"embed"` key) sets `Offer.embed`, meaning the frontend plays it in an overlay
+iframe on the title page rather than navigating. This keeps the session in-origin
+(so it also stays inside the PWA scope). `EmbedPlayer.svelte`, driven by the
+`embed` store, renders the overlay; the buttons in `Title.svelte`,
+`ProviderButtons.svelte` and `SeasonEpisodes.svelte` call `openEmbed(offer)` for
+embed offers and stay as links otherwise.
+
 ## Offer picking
 
 `service._pick_offer(available)` is the single decision point for "which service
@@ -175,6 +190,13 @@ does this play on", shared by movie watching and by every episode:
 `watch_offer()` calls it for a title; `episodes()` calls it per episode. Because
 it is per-episode, a show split across services (Season 1 on one, Season 2 on
 another) resolves correctly row by row.
+
+Both accept an optional `prefer` provider id (`?provider=` on
+`/titles/{id}/watch` and `.../episodes`). When set — and the provider has an
+offer — it is used ahead of the priority list, so the title page's picker can
+override the choice for one show without touching the global settings. If the
+preferred provider has no offer for a given episode, that episode falls back to
+the normal priority pick, so nothing becomes unplayable.
 
 ## Deep links
 
@@ -201,7 +223,7 @@ package — `App.svelte` parses `location.hash` into `{segments, params}` and
 re-parses on `hashchange`. Routes are `#/`, `#/watchlist`, `#/settings`,
 `#/search`, `#/title/{id}`.
 
-Four stores back the UI:
+Five stores back the UI:
 
 | Store | Backing |
 |---|---|
@@ -209,9 +231,15 @@ Four stores back the UI:
 | `filters` | in-memory writable; `{type, provider, genre, q}` |
 | `settings` | `/api/settings` round-trip |
 | `watchlist` | `/api/watchlist` |
+| `embed` | in-memory; the offer currently playing in the `EmbedPlayer` overlay |
 
 `api.js` is the only place that talks to the network; it wraps `fetch` and
 throws on non-2xx.
+
+`Title.svelte` keeps a per-title `preferredProvider` (null = priority order).
+A small icon beside the main watch button opens `ProviderPicker.svelte` — a
+searchable list of the services that have the title — and the choice is passed
+to `?provider=` on the watch and episodes fetches (see Offer picking).
 
 Data loading follows one pattern: a `$effect` reacts to `$region` / `$filters`
 and refetches. `Home.svelte` is the interesting one, because it switches between

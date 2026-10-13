@@ -38,8 +38,9 @@ def trailer(
 def watch(
     title_id: str,
     region: str = Query(default_factory=lambda: get_settings().default_region),
+    provider: str | None = Query(default=None, description="Prefer this provider"),
 ) -> Offer | None:
-    return service.watch_offer(title_id, region)
+    return service.watch_offer(title_id, region, prefer=provider)
 
 
 @router.get("/titles/{title_id}/seasons", response_model=list[Season])
@@ -55,5 +56,6 @@ def episodes(
     title_id: str,
     season_id: str,
     region: str = Query(default_factory=lambda: get_settings().default_region),
+    provider: str | None = Query(default=None, description="Prefer this provider"),
 ) -> list[Episode]:
-    return service.episodes(title_id, season_id, region)
+    return service.episodes(title_id, season_id, region, prefer=provider)
