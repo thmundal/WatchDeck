@@ -54,7 +54,7 @@
     z-index: 1000;
     display: grid;
     place-items: center;
-    padding: 1rem;
+    padding: 0;
   }
   .backdrop {
     position: absolute;
@@ -68,12 +68,10 @@
   .player {
     position: relative;
     z-index: 1;
-    width: min(1100px, 100%);
+    width: 100vw;
+    height: 100vh;
     background: #0f1420;
-    border: 1px solid #2c3547;
-    border-radius: 10px;
     overflow: hidden;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
   }
   header {
     display: flex;
