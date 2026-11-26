@@ -92,7 +92,7 @@ keeps everything in this folder; uninstalling leaves it in place too.
 To use a separate plugin repository such as `watchdeck-plugins`, clone it
 anywhere and uncomment `PLUGINS_DIR` in `%APPDATA%\WatchDeck\.env`, e.g.
 `PLUGINS_DIR=C:\Users\You\watchdeck-plugins`. The plugin folder must contain a
-subfolder per service (for example `flickzone\flickzone.py`). Setting the real
+subfolder per service (for example `my-plugin\my-plugin.py`). Setting the real
 environment variable `WATCHDECK_DATA_DIR` before starting moves the whole data
 folder elsewhere; it cannot be set from `.env`.
 
