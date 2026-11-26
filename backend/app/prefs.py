@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 import threading
 
-from app.config import BACKEND_DIR
+from app.config import get_settings
 from app.models import AppSettings
 
-_SETTINGS_PATH = BACKEND_DIR / "settings.json"
+_SETTINGS_PATH = get_settings().settings_path
 _lock = threading.Lock()
 
 
@@ -23,6 +23,7 @@ def load() -> AppSettings:
 
 def save(settings: AppSettings) -> AppSettings:
     with _lock:
+        _SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
         _SETTINGS_PATH.write_text(
             json.dumps(settings.model_dump(), indent=2), "utf-8"
         )

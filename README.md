@@ -68,6 +68,46 @@ systemctl --user daemon-reload
 systemctl --user enable --now watchdeck.service
 ```
 
+### Windows
+
+Download `WatchDeckSetup-<version>.exe` from the releases page and run it. No
+Python or Node installation is needed. The installer offers a desktop shortcut
+and an optional "run at login" entry; watchdeck starts from the Start Menu (or
+the tray icon) and opens http://127.0.0.1:8420 in your browser.
+
+Windows stores user-owned files in `%APPDATA%\WatchDeck`:
+
+| File | Purpose |
+|---|---|
+| `.env` | Configuration — edit this, then restart watchdeck |
+| `watchdeck.db` | Cache and watchlist |
+| `settings.json` | Provider priority |
+| `plugins\` | Custom services |
+| `watchdeck.log` | Startup/runtime errors |
+
+The Start Menu has shortcuts to the settings file and the data folder. Use the
+tray icon's **Quit watchdeck** item to stop the server. Reinstalling the app
+keeps everything in this folder; uninstalling leaves it in place too.
+
+To use a separate plugin repository such as `watchdeck-plugins`, clone it
+anywhere and uncomment `PLUGINS_DIR` in `%APPDATA%\WatchDeck\.env`, e.g.
+`PLUGINS_DIR=C:\Users\You\watchdeck-plugins`. The plugin folder must contain a
+subfolder per service (for example `flickzone\flickzone.py`). Setting the real
+environment variable `WATCHDECK_DATA_DIR` before starting moves the whole data
+folder elsewhere; it cannot be set from `.env`.
+
+To build the installer yourself on Windows, install Python 3.12+, Node and
+[Inno Setup 6](https://jrsoftware.org/isdl.php), then run:
+
+```powershell
+./build/windows/build.ps1
+./build/windows/smoke-test.ps1
+```
+
+The same steps run in GitHub Actions (`.github/workflows/windows-release.yml`)
+and attach the installer to each `v*` tag. Unsigned installers will show a
+Windows SmartScreen warning on first install.
+
 ## Tests
 
 ```bash
@@ -76,11 +116,14 @@ cd backend && ./.venv/bin/python -m pytest
 
 ## Configuration
 
-See `.env.example`. Key options: `TMDB_API_KEY`, `DEFAULT_REGION`, `HOST`,
-`PORT`, `CACHE_TTL_SECONDS`, `PLUGINS_DIR`.
+See `.env.example` (or `%APPDATA%\WatchDeck\.env` on Windows). Key options:
+`TMDB_API_KEY`, `DEFAULT_REGION`, `HOST`, `PORT`, `CACHE_TTL_SECONDS`,
+`PLUGINS_DIR`. `WATCHDECK_DATA_DIR` is an environment variable, not a `.env`
+setting: it must be set before the app starts.
 
 **Custom services** are plugins: each is its own folder named after the service
-id, in the plugins directory (`backend/plugins/` by default), for providers
+id, in the plugins directory (`backend/plugins/` in a source checkout,
+`%APPDATA%\WatchDeck\plugins\` in the Windows installer), for providers
 JustWatch doesn't index. A folder holds a `service.json`, or a Python script
 (any name) defining `SERVICE`, or both. Add them by hand there, or in
 Settings → Custom services. Set `PLUGINS_DIR` to keep them in a separate

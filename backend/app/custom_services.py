@@ -23,8 +23,9 @@ logger = logging.getLogger(__name__)
 # id, holding the Python entry script (any *.py that defines SERVICE or get_url)
 # and/or a service.json for a JSON-defined service. Configurable via the
 # plugins_dir setting (env PLUGINS_DIR), so plugins can sit outside the repo in
-# their own, separately versioned directory. Tests monkeypatch this module
-# attribute directly.
+# their own, separately versioned directory. Installed Windows builds default
+# to <data dir>/plugins so plugins stay writable and survive app updates.
+# Tests monkeypatch this module attribute directly.
 PLUGINS_DIR = get_settings().plugins_dir
 
 # The JSON definition a plugin folder may hold, as an alternative to a SERVICE

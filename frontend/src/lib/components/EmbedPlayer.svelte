@@ -54,7 +54,12 @@
     z-index: 1000;
     display: grid;
     place-items: center;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
     padding: 0;
+    overflow: hidden;
+    overscroll-behavior: contain;
   }
   .backdrop {
     position: absolute;
@@ -68,12 +73,15 @@
   .player {
     position: relative;
     z-index: 1;
-    width: 100vw;
-    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
     background: #0f1420;
     overflow: hidden;
   }
   header {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     gap: 0.75rem;
@@ -107,17 +115,23 @@
     border-color: #3b82f6;
   }
   .frame {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
     width: 100%;
-    aspect-ratio: 16 / 9;
     background: #000;
+    overflow: hidden;
   }
   .frame iframe {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     border: 0;
     display: block;
   }
   .fallback {
+    flex: 0 0 auto;
     margin: 0;
     padding: 0.5rem 0.9rem;
     color: #9aa4b2;

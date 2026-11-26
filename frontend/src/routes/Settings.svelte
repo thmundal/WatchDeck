@@ -230,11 +230,12 @@
   <p class="hint">
     Services JustWatch doesn't know about. watchdeck can't confirm they carry a
     title, so it offers a <strong>search link</strong> instead. Each plugin is its
-    own folder named after the service id in <code>backend/plugins/</code>, holding a
-    <code>service.json</code> — you can also add them there directly. A Python plugin
-    can define a <strong>collection</strong>: one search that fans out to several
-    providers. Those show their members here and are edited in their
-    <code>.py</code> file.
+    own folder named after the service id, held in <code>backend/plugins/</code>
+    for a source checkout, in the app's data folder for the Windows installer,
+    or in the folder set by <code>PLUGINS_DIR</code>. A folder holds a
+    <code>service.json</code>; a Python plugin can also define a
+    <strong>collection</strong>: one search that fans out to several providers.
+    Those show their members here and are edited in their <code>.py</code> file.
   </p>
 
   {#if servicesLoading}

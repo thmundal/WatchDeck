@@ -1,0 +1,4 @@
+# Build-only dependencies. The app itself does not need these at runtime.
+pyinstaller>=6.10,<7
+pystray>=0.19
+Pillow>=10

@@ -14,6 +14,14 @@ frontend/dist/
 *.db-journal
 .env
 settings.json
+watchdeck.log
+
+# Windows build output
+build/windows/.venv/
+build/windows/build/
+build/windows/dist/
+build/windows/installer/
+build/windows/watchdeck.ico
 
 # Custom service plugins (see backend/plugins/README.md): every plugin is a
 # folder; its service.json / *.py files are yours and stay out of the repo.
